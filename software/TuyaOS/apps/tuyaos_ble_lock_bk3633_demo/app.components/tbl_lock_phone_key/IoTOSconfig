@@ -1,0 +1,36 @@
+# Ktuya phone key conf
+
+menu "tbl_lock_phonekey config"	
+    config configUSE_PHONEKEY_MODULE
+        bool "support phone key unlock"
+        default y
+        ---help---
+        To support phone key unlocking, you also need to add either nfc tag driver
+
+    if (configUSE_PHONEKEY_MODULE)
+        config BEACON_SCAN_TIMEOUT_PERIOD
+            int "beacon scan timer period"
+            range 2000 20000
+            default 5000
+
+        config BEACON_ADV_TIMEOUT_PERIOD
+            int "beacon adv timer period"
+            range 2000 20000
+            default 5000
+
+        config TUYA_BLE_FEATURE_LOCK_NFC_TAG_ENABLE
+            bool #"ble feature lock nfc tag "
+            default y
+
+        config IS_INTEGRATED_WITH_LOCK_SDK
+            bool "phonekey component is integrated with tuya lock sdk"
+            default y
+
+        if (BLE_PLATFORM_GR551X)
+            config BOARD_BLE_SUPPORT_SCAN
+                bool #"board ble support scan"
+                default y
+        endif
+    endif
+endmenu
+

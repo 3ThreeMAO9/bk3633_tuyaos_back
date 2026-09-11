@@ -1,0 +1,7 @@
+# tdd_flash_x25x conf
+
+menu "tdd_flash_x25x config"
+    config configUSE_FLASH_DRIVER
+        bool "config use ext flash driver"
+        default n
+endmenu

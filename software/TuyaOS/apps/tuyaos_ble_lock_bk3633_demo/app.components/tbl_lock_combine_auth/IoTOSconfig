@@ -1,0 +1,16 @@
+# Ktuya combine auth conf
+
+menu "tbl_lock_combine_auth config"	
+    config configCOMBINE_AUTH_ENABLE
+        bool "support combine auth"
+        default y
+        ---help---
+        combine auth, need two auth methods to unlock, and the combine form can be setting through app
+
+    if (configCOMBINE_AUTH_ENABLE)
+        config COMBINE_AUTH_MUST_SAME_USER
+            bool #"combine auth must same user"
+            default y
+    endif
+endmenu
+

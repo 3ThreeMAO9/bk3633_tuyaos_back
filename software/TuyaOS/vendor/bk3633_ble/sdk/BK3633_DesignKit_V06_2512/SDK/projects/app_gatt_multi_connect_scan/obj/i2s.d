@@ -1,0 +1,15 @@
+.\obj\i2s.o: ..\..\src\driver\i2s\i2s.c
+.\obj\i2s.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+.\obj\i2s.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+.\obj\i2s.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+.\obj\i2s.o: ..\..\src\driver\i2s\i2s.h
+.\obj\i2s.o: ..\..\Src\header\BK_HCI_Protocol.h
+.\obj\i2s.o: ..\..\src\driver\uart2\uart2.h
+.\obj\i2s.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+.\obj\i2s.o: ..\..\src\driver\uart\uart.h
+.\obj\i2s.o: .\config\user_config.h
+.\obj\i2s.o: ..\..\src\driver\uart2\uart2.h
+.\obj\i2s.o: ..\..\src\driver\uart\uart.h
+.\obj\i2s.o: ..\..\Src\driver\gpio\gpio.h
+.\obj\i2s.o: ..\..\Src\header\BK3633_RegList.h
+.\obj\i2s.o: ..\..\Src\driver\icu\icu.h

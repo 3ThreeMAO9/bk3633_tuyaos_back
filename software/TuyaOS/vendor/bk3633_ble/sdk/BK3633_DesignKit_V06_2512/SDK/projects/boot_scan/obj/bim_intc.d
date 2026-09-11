@@ -1,0 +1,10 @@
+.\obj\bim_intc.o: app\bim_intc.c
+.\obj\bim_intc.o: app\bim_intc.h
+.\obj\bim_intc.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+.\obj\bim_intc.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+.\obj\bim_intc.o: app\bim_uart2.h
+.\obj\bim_intc.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+.\obj\bim_intc.o: app\bim_wdt.h
+.\obj\bim_intc.o: app\bim_icu.h
+.\obj\bim_intc.o: app\bim_adc.h
+.\obj\bim_intc.o: app\bim_uart0.h

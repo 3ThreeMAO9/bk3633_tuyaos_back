@@ -1,0 +1,17 @@
+.\obj\ftmps.o: ..\..\src\profiles\FTMP\src\ftmps.c
+.\obj\ftmps.o: .\config\rwip_config.h
+.\obj\ftmps.o: ..\..\src\driver\uart2\uart2.h
+.\obj\ftmps.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+.\obj\ftmps.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+.\obj\ftmps.o: ..\..\src\driver\uart\uart.h
+.\obj\ftmps.o: .\config\user_config.h
+.\obj\ftmps.o: ..\..\src\driver\uart2\uart2.h
+.\obj\ftmps.o: ..\..\src\driver\uart\uart.h
+.\obj\ftmps.o: ..\..\src\plf\refip\src\arch\arch.h
+.\obj\ftmps.o: .\config\rwip_config.h
+.\obj\ftmps.o: ..\..\src\plf\refip\src\arch\compiler\rvds\compiler.h
+.\obj\ftmps.o: ..\..\src\plf\refip\src\arch\ll\rvds\ll.h
+.\obj\ftmps.o: ..\..\src\ip\ble\ll\api\rwble_config.h
+.\obj\ftmps.o: ..\..\Src\ip\ble\hl\inc\rwble_hl_config.h
+.\obj\ftmps.o: ..\..\Src\ip\ble\hl\api\rwble_hl_error.h
+.\obj\ftmps.o: .\config\rwprf_config.h

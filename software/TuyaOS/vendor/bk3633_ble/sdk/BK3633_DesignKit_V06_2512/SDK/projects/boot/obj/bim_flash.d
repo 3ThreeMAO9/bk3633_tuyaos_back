@@ -1,0 +1,10 @@
+.\obj\bim_flash.o: app\bim_flash.c
+.\obj\bim_flash.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+.\obj\bim_flash.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+.\obj\bim_flash.o: app\bim_flash.h
+.\obj\bim_flash.o: app\bim_uart2.h
+.\obj\bim_flash.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+.\obj\bim_flash.o: app\bim_uart0.h
+.\obj\bim_flash.o: app\bim_wdt.h
+.\obj\bim_flash.o: app\bim_adc.h
+.\obj\bim_flash.o: app\bim_updataImage.h

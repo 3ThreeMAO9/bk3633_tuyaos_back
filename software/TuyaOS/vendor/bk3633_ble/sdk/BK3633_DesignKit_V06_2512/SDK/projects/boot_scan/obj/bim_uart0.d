@@ -1,0 +1,10 @@
+.\obj\bim_uart0.o: app\bim_uart0.c
+.\obj\bim_uart0.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+.\obj\bim_uart0.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdarg.h
+.\obj\bim_uart0.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+.\obj\bim_uart0.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+.\obj\bim_uart0.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+.\obj\bim_uart0.o: app\bim_uart0.h
+.\obj\bim_uart0.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+.\obj\bim_uart0.o: app\bim_icu.h
+.\obj\bim_uart0.o: app\bim_gpio.h

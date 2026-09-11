@@ -1,0 +1,31 @@
+# Ktuya ble gw conf
+
+if (configUSE_BLE_MODULE)
+menu "tbl_lock_ble_gw config"	
+    config configSUPPORT_REQUEST_BLE_GW_CONNECT
+        bool "support gateway"
+        default y
+        ---help---
+        <configSUPPORT_REQUEST_BLE_GW_CONNECT> supports active request for Bluetooth gateway connection
+
+    if (configSUPPORT_REQUEST_BLE_GW_CONNECT)
+        config TUYA_BLE_APP_REQ_GW_CONN_TIMEOUT_PERIOD
+            int "req gw conn timeout period(unit:ms)"
+            range 10000 60000
+            default 30000
+            ---help---
+            <TUYA_BLE_APP_REQ_GW_CONN_TIMEOUT_PERIOD> when actively requesting Bluetooth gateway connection keep timeout period
+
+        config SUPPORT_ADV_BEACON_LINKED_GW_DOORBELL_CALL
+            bool "support adv beacon dp, linked gw doorbell call"
+            default n
+
+        config TAL_BLE_BEACON_INCLUDE_DP_DATA
+            bool #"support ble beacon include dp data"
+            depends on SUPPORT_ADV_BEACON_LINKED_GW_DOORBELL_CALL
+            default y
+    endif
+
+endmenu
+endif
+

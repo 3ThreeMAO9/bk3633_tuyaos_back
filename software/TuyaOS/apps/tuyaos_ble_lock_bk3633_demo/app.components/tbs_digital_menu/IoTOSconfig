@@ -1,0 +1,28 @@
+# Ktuya digital conf
+
+menu "tbs_digital_menu config"	
+    config configSUPPORT_DIGITAL_MENU
+        bool "support digital menu"
+        default n
+        ---help---
+        <configSUPPORT_DIGITAL_MENU> supports digital menu to setting lock
+
+    if (configSUPPORT_DIGITAL_MENU)
+        config LOCAL_SETTING_SUPPORT_AUTH_ADMIN_FP
+            bool "enter menu support admin fp"
+            default n
+
+        config LOCAL_SETTING_SUPPORT_AUTH_ADMIN_NFC
+            bool "enter menu support admin nfc"
+            default n
+
+        config CLEAR_LOCAL_DATA_AFTER_BINDING
+            bool "clear local data after binding"
+            default n
+
+        config LOCAL_ADD_PWD_NEED_INPUT_TWICE
+            bool "local add pwd need input twice"
+            default n
+    endif
+endmenu
+

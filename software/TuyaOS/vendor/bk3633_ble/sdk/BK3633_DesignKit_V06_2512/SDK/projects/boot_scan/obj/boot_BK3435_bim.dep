@@ -1,0 +1,88 @@
+Dependencies for Project 'boot', Target 'BK3435_bim': (DO NOT MODIFY !)
+CompilerVersion: 5060960::V5.06 update 7 (build 960)::.\ARMCC
+F (.\app\bim_app.c)(0x67DD295E)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_app.o --depend .\obj\bim_app.d)
+I (app\bim_updataImage.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (app\bim_flash.h)(0x67DCD2EE)
+I (app\bim_app.h)(0x67DCD2EE)
+I (app\bim_uart2.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (app\bim_uart0.h)(0x67DCD2EE)
+I (app\bim_icu.h)(0x67DD2998)
+I (app\bim_wdt.h)(0x67DCD2EE)
+I (app\bim_adc.h)(0x67DD1E06)
+F (.\app\bim_intc.c)(0x67DD29B1)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_intc.o --depend .\obj\bim_intc.d)
+I (app\bim_intc.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
+I (app\bim_uart2.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (app\bim_wdt.h)(0x67DCD2EE)
+I (app\bim_icu.h)(0x67DD2998)
+I (app\bim_adc.h)(0x67DD1E06)
+I (app\bim_uart0.h)(0x67DCD2EE)
+F (.\app\bim_updataImage.c)(0x67DD29D4)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_updataimage.o --depend .\obj\bim_updataimage.d)
+I (app\bim_updataImage.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (app\bim_flash.h)(0x67DCD2EE)
+I (app\bim_icu.h)(0x67DD2998)
+I (app\bim_uart2.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (app\bim_wdt.h)(0x67DCD2EE)
+I (app\bim_uart0.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
+F (.\app\bim_vectors.s)(0x67DCD2EE)(--cpu ARM9E --apcs=interwork --pd "__MICROLIB SETA 1" -I .\src\plf\refip\src\arch\ll-IC:\Keil_v5\ARM\RV31\INC--pd "__UVISION_VERSION SETA 535"--list .\lst\bim_vectors.lst --xref -o .\obj\bim_vectors.o --depend .\obj\bim_vectors.d)
+F (.\app\bim_handlers.s)(0x67DCD2EE)(--cpu ARM9E --apcs=interwork --pd "__MICROLIB SETA 1" -I .\src\plf\refip\src\arch\ll-IC:\Keil_v5\ARM\RV31\INC--pd "__UVISION_VERSION SETA 535"--list .\lst\bim_handlers.lst --xref -o .\obj\bim_handlers.o --depend .\obj\bim_handlers.d)
+F (.\app\bim_flash.c)(0x67DD2986)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_flash.o --depend .\obj\bim_flash.d)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
+I (app\bim_flash.h)(0x67DCD2EE)
+I (app\bim_uart2.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (app\bim_uart0.h)(0x67DCD2EE)
+I (app\bim_wdt.h)(0x67DCD2EE)
+I (app\bim_adc.h)(0x67DD1E06)
+I (app\bim_updataImage.h)(0x67DCD2EE)
+F (.\app\bim_uart2.c)(0x67DCD2EE)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_uart2.o --depend .\obj\bim_uart2.d)
+I (C:\Keil_v5\ARM\ARMCC\include\stdio.h)(0x60252374)
+I (C:\Keil_v5\ARM\ARMCC\include\stdarg.h)(0x60252376)
+I (C:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
+I (app\bim_uart2.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (app\bim_icu.h)(0x67DD2998)
+I (app\bim_gpio.h)(0x67DCD2EE)
+F (.\app\bim_gpio.c)(0x67DCD2EE)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_gpio.o --depend .\obj\bim_gpio.d)
+F (.\app\bim_icu.c)(0x67DCD2EE)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_icu.o --depend .\obj\bim_icu.d)
+I (C:\Keil_v5\ARM\ARMCC\include\stddef.h)(0x6025237E)
+I (app\BK3633_RegList.h)(0x67DCD2EE)
+I (app\bim_icu.h)(0x67DD2998)
+I (app\bim_uart2.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+F (.\app\bim_wdt.c)(0x67DCD2EE)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_wdt.o --depend .\obj\bim_wdt.d)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\stddef.h)(0x6025237E)
+I (app\bim_wdt.h)(0x67DCD2EE)
+F (.\app\bim_adc.c)(0x67DD2935)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_adc.o --depend .\obj\bim_adc.d)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\stddef.h)(0x6025237E)
+I (app\BK3633_RegList.h)(0x67DCD2EE)
+I (app\bim_adc.h)(0x67DD1E06)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (app\bim_wdt.h)(0x67DCD2EE)
+I (app\bim_icu.h)(0x67DD2998)
+I (app\bim_uart2.h)(0x67DCD2EE)
+I (app\bim_uart0.h)(0x67DCD2EE)
+F (.\app\bim_uart0.c)(0x67DD29C6)(--thumb -c --cpu ARM9E -D__MICROLIB -O3 --apcs=interwork --split_sections -I .\app --c99-IC:\Keil_v5\ARM\RV31\INC-D__UVISION_VERSION="535"-o .\obj\bim_uart0.o --depend .\obj\bim_uart0.d)
+I (C:\Keil_v5\ARM\ARMCC\include\stddef.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\stdarg.h)(0x60252376)
+I (C:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
+I (C:\Keil_v5\ARM\ARMCC\include\stdio.h)(0x60252374)
+I (app\bim_uart0.h)(0x67DCD2EE)
+I (C:\Keil_v5\ARM\ARMCC\include\stdbool.h)(0x6025237C)
+I (app\bim_icu.h)(0x67DD2998)
+I (app\bim_gpio.h)(0x67DCD2EE)

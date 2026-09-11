@@ -1,0 +1,19 @@
+# Ktuya ble file conf
+
+menu "tbl_lock_voice_file config"	
+    config TUYA_BLE_FILE_ENABLE
+        bool "support ble file issue"
+        default n
+
+    if (TUYA_BLE_FILE_ENABLE)
+        config LOCAL_STORAGE_LANGUAGE_PACKAGE_COUNT
+            int "local storage language count"
+            range 1 10
+            default 1
+
+        config TUYA_BLE_FILE_LOG_ENABLE
+            bool "enable ble file log"
+            default n
+    endif
+endmenu
+

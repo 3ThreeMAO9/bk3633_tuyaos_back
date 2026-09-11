@@ -1,0 +1,14 @@
+# Ktuya comp motor driver conf
+
+menu "tdd_motor_chip config"
+    config configUSE_MOTOR_CHIP_DRIVER
+        bool "config use motor chip driver"
+        default n
+
+    if (configUSE_MOTOR_CHIP_DRIVER)
+        config MOTOR_DRV_CURRENT_MEASURE
+            bool "support current measure or not"
+            default n
+    endif
+
+endmenu

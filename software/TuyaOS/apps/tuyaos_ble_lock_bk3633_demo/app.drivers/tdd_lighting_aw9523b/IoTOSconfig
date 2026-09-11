@@ -1,0 +1,8 @@
+# Ktuya comp light aw9523b conf
+
+menu "tdd_lighting_aw9523b config"
+    config configUSE_LIGHTING_DRIVER
+        bool "config use lithting driver"
+        default n
+endmenu
+

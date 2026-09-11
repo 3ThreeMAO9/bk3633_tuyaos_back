@@ -1,0 +1,14 @@
+# Ktuya comp touch tsm12m conf
+
+menu "tdd_nfc_tag_fm11xx config"
+    config configUSE_NFC_TAG_DRIVER
+        bool "config use nfc tag driver"
+        default n
+
+    if (configUSE_NFC_TAG_DRIVER)
+        config configUSE_SOFT_IIC
+            bool "use soft i2c[2 Bytes reg_addr]"
+            default y
+    endif
+endmenu
+
