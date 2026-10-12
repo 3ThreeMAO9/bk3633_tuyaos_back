@@ -30,9 +30,9 @@ extern "C" {
 
 
 #define TY_DEVICE_PID         "jay3rqsh" //oem no use
-#define TY_DEVICE_MAC         "DC23540992F9"
-#define TY_DEVICE_DID         "uuida0726fc32cc2" //16Bytes
-#define TY_DEVICE_AUTH_KEY    "CDIdjPA0iSdzQnHsEhPM3Zhesaqb8en3" //32Bytes
+#define TY_DEVICE_MAC         "DC23540992F8"
+#define TY_DEVICE_DID         "uuiddf83a9c797aa" //16Bytes
+#define TY_DEVICE_AUTH_KEY    "QuOXcyjRTHecKSAoGgnsMwX02bFy5emN" //32Bytes
 
 
 #define TY_ADV_INTERVAL       100  //range: 20~10240ms
