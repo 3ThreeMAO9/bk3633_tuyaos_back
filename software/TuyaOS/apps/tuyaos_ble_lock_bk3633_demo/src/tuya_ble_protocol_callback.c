@@ -395,9 +395,110 @@ STATIC VOID_T tuya_ble_protocol_callback(tuya_ble_cb_evt_param_t* event)
     tuya_ble_event_response(event);
 #endif
 }
+#if (TUYA_SDK_DEBUG_MODE)
+// 单条映射表结构体
+typedef struct {
+    const char *mac_str;       // MAC 12字符大写字符串
+    const char *uuid_str;      // uuid 12字符
+    const char *key_str;       // key 32字符
+} MacUuidKeyItem_t;
+
+// ========== 完整30条映射表 ==========
+const MacUuidKeyItem_t mac_map_table[] = {
+    {"DC23540992DC", "uuidf2dd466f7e8e", "5OYeFjguygn2enTJX4MVgZ98xzNTwgvA"},
+    {"DC23540992DD", "uuid139c508ee64b", "V4wjbNsZ9n7SQIDdfTrpm7u74gGglYrg"},
+    {"DC23540992DE", "uuid38708264fb1b", "vU4CvnkF6m542ShzlAOs8pB5ZTBkQMqy"},
+    {"DC23540992DF", "uuid0a76aa051ab1", "i0EqbdGAkw16pPwiH5PNggWqEBBD6L1t"},
+    {"DC23540992E0", "uuid17eff3175d11", "zYaU3JhjLWzPqQmCVlBh7UVsqt1ntdZY"},
+    {"DC23540992E1", "uuid7573c6bfb341", "brpTRXk1gt4xIOPoM288liE9mfubwCmP"},
+    {"DC23540992E2", "uuidba9a14d1a450", "UwNnaqRJrQS6gXA7AXMofanupIlIMtI7"},
+    {"DC23540992E3", "uuidf649ae456d30", "A2qGuPTZhmce2INi3uYyWABWkTxoIh6F"},
+    {"DC23540992E4", "uuid8a10c9af55ac", "mKCVF6rcHrbL7EVlIktrsOaNAdeE32fR"},
+    {"DC23540992E5", "uuideca78e506265", "d4wOiUGNUyanYZWV9vJbLrTURvsYdHzs"},
+    {"DC23540992E6", "uuiddcc96eb1e650", "0rprNw7ENcmgtETAoaI7oG4swfd4yrQd"},
+    {"DC23540992E7", "uuid3d0b496d0071", "prmlvdBIGuXa8mtmc0dGSoLJ5VVSkgIy"},
+    {"DC23540992E8", "uuide5b0ed332bdd", "pOzkykPSMGBd4QoYCOZvbVlDRGuXs3NW"},
+    {"DC23540992E9", "uuid8ab04ab5d4a3", "eyGddjQ0LFNE9dyTHKh24ULDcBgt3c6q"},
+    {"DC23540992EA", "uuidee265fb43b60", "95g5bNw76orWFtCIci1gZ8wCAheHDoSo"},
+    {"DC23540992EB", "uuidb2175ffd9d97", "mojC05aFzujCZfqjAXmQypSWZ1sTgDd6"},
+    {"DC23540992EC", "uuidc1dce5f4a228", "jn8gJFHWCq6IvlM2AejEJ7i7muqkmsEi"},
+    {"DC23540992ED", "uuid7a69f2d1c6d3", "BqWGszNYWlSrdtLC5fndWhfMdGvYsN3a"},
+    {"DC23540992EE", "uuidb801e902895b", "5TVtuaFzo4s6SYvlTHDf5WpxX3p9SvAK"},
+    {"DC23540992EF", "uuid911819877310", "VoY4Ti06Tomg3AqCKHbxy1ry2SOePuTA"},
+    {"DC23540992F0", "uuidbf0c165ca73c", "hVwyyAmUFHKbxZaxpwfAcjtd6q7ofjX8"},
+    {"DC23540992F1", "uuid119f7081097b", "hRxjMfn1jbxLhANGdjcmtbCkLUDX8XF1"},
+    {"DC23540992F2", "uuidcd6d532e0d1a", "eLdiITvP3U5w9DiISXUHsM611iAknyKx"},
+    {"DC23540992F3", "uuid17fdb1064467", "CH91wIqqfJEAGAxAdoY81KTAjsZBCIiS"},
+    {"DC23540992F4", "uuid828f552f3c20", "rOo9hW8WFxiKdDtHAJjxWnQg21DVw2Vd"},
+    {"DC23540992F5", "uuiddfba7148bb79", "DmmKT2edersiyczklyJSBqVdqYu7HBqG"},
+    {"DC23540992F6", "uuidb2d20108a582", "P8xTwxb47CfPM4TRf9dRe3lz652ypOUG"},
+    {"DC23540992F7", "uuide4be1b180e2e", "yzkkO2GVGUWBstjJyI62qfcU8r6Hq71g"},
+    {"DC23540992F8", "uuiddf83a9c797aa", "QuOXcyjRTHecKSAoGgnsMwX02bFy5emN"},
+    {"DC23540992F9", "uuida0726fc32cc2", "CDIdjPA0iSdzQnHsEhPM3Zhesaqb8en3"},
+};
+#define MAC_MAP_TABLE_CNT    (sizeof(mac_map_table)/sizeof(MacUuidKeyItem_t))
+
+// 设备参数缓冲区定义
+char dev_uuid[17]; // uuid:12字符 + '\0'
+char dev_key[33];  // key:32字符 + '\0'
+char match_mac_string[13]; // mac字符串12字符 + '\0'
+/**
+ * @brief 在MAC映射表查找，匹配成功拷贝uuid、key到输出缓冲区
+ * @param mac_in_str 输入12位MAC字符串
+ * @param out_uuid 输出uuid缓冲区
+ * @param out_key 输出key缓冲区
+ * @retval 0找到匹配MAC；-1 未找到
+ */
+int MacTable_Find(const char *mac_in_str, char *out_uuid, char *out_key)
+{
+    for(uint32_t i = 0; i < MAC_MAP_TABLE_CNT; i++)
+    {
+        if(strcmp(mac_in_str, mac_map_table[i].mac_str) == 0)
+        {
+            strncpy(out_uuid, mac_map_table[i].uuid_str, sizeof(dev_uuid)-1);
+            strncpy(out_key, mac_map_table[i].key_str, sizeof(dev_key)-1);
+            out_uuid[sizeof(dev_uuid)-1] = '\0';
+            out_key[sizeof(dev_key)-1] = '\0';
+            return 0;
+        }
+    }
+    return -1;
+}
+
+#include "co_utils.h"
+#endif
 
 VOID_T tuya_ble_protocol_init(VOID_T)
 {
+#if (TUYA_SDK_DEBUG_MODE)
+    //char   match_mac_string[MAC_STRING_LEN+1];
+    UINT8_T   L2B_addr[6];
+    //在这里读出mac，并修改licsen信息,仅做送样过的8个设备进行ota使用。
+    TAL_PR_INFO("MAC CHECK");
+    TAL_PR_HEXDUMP_INFO("co_default_bdaddr mac", co_default_bdaddr.addr, MAC_LEN);
+    L2B_addr[0] = co_default_bdaddr.addr[5];
+    L2B_addr[1] = co_default_bdaddr.addr[4];
+    L2B_addr[2] = co_default_bdaddr.addr[3];
+    L2B_addr[3] = co_default_bdaddr.addr[2];
+    L2B_addr[4] = co_default_bdaddr.addr[1];
+    L2B_addr[5] = co_default_bdaddr.addr[0];
+    tal_util_str_hexarray2hexstr(TRUE, L2B_addr, MAC_LEN, match_mac_string);
+    TAL_PR_HEXDUMP_INFO("match_mac_string mac", match_mac_string, MAC_STRING_LEN);
+    match_mac_string[MAC_STRING_LEN] = '\0';
+    if(0 == MacTable_Find(match_mac_string,tuya_ble_protocol_param.device_id,tuya_ble_protocol_param.auth_key)){
+        TAL_PR_INFO("MAC CHECK SUCC");
+        memcpy(tuya_ble_protocol_param.mac_addr_string, match_mac_string,  MAC_STRING_LEN);
+    }else{
+        memcpy(tuya_ble_protocol_param.device_id,       TY_DEVICE_DID, DEVICE_ID_LEN);
+        memcpy(tuya_ble_protocol_param.auth_key,        TY_DEVICE_AUTH_KEY,  AUTH_KEY_LEN);
+        memcpy(tuya_ble_protocol_param.mac_addr_string, TY_DEVICE_MAC,  MAC_STRING_LEN);
+      }
+    tuya_ble_protocol_param.firmware_version = tal_common_info.firmware_version,
+    tuya_ble_protocol_param.hardware_version = tal_common_info.hardware_version,
+    memcpy(tuya_ble_protocol_param.product_id,      TY_DEVICE_PID,  tuya_ble_protocol_param.product_id_len);
+    memcpy(tuya_ble_protocol_param.adv_local_name,  TY_DEVICE_NAME, tuya_ble_protocol_param.adv_local_name_len);
+    TAL_PR_HEXDUMP_INFO("mac string", tuya_ble_protocol_param.mac_addr_string, MAC_STRING_LEN);
+#else
     tuya_ble_protocol_param.firmware_version = tal_common_info.firmware_version,
     tuya_ble_protocol_param.hardware_version = tal_common_info.hardware_version,
     memcpy(tuya_ble_protocol_param.device_id,       TY_DEVICE_DID, DEVICE_ID_LEN);
@@ -405,6 +506,7 @@ VOID_T tuya_ble_protocol_init(VOID_T)
     memcpy(tuya_ble_protocol_param.mac_addr_string, TY_DEVICE_MAC,  MAC_STRING_LEN);
     memcpy(tuya_ble_protocol_param.product_id,      TY_DEVICE_PID,  tuya_ble_protocol_param.product_id_len);
     memcpy(tuya_ble_protocol_param.adv_local_name,  TY_DEVICE_NAME, tuya_ble_protocol_param.adv_local_name_len);
+#endif 
     tuya_ble_sdk_init(&tuya_ble_protocol_param);
 
     tuya_ble_callback_queue_register(tuya_ble_protocol_callback);
