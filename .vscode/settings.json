@@ -1,0 +1,10 @@
+{
+    "files.associations": {
+        "tal_ble_sha256.h": "c",
+        "tuya_ble_product_test.h": "c",
+        "tuya_ble_internal_config.h": "c",
+        "tdd_buzzer_music.h": "c",
+        "tal_ble_file.h": "c",
+        "tuya_smartlock_voice_def.h": "c"
+    }
+}
