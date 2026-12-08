@@ -603,6 +603,14 @@ static int gapm_cmp_evt_handler(ke_msg_id_t const msgid,
                // else if(app_env.mesh_adv_state == APP_ADV_STATE_CREATING)
                //     appm_mesh_adv_fsm_next();  
             }
+            else
+            {
+                if(app_env.adv_state == APP_ADV_STATE_CREATING)
+                {
+                    // 创建广播失败时回到 IDLE，避免状态永久卡在 CREATING 导致后续 adv_start 无法恢复
+                    app_env.adv_state = APP_ADV_STATE_IDLE;
+                }
+            }
         }break;
         case (GAPM_SET_ADV_DATA): // 0xA9
         {
@@ -611,6 +619,15 @@ static int gapm_cmp_evt_handler(ke_msg_id_t const msgid,
                 if(app_env.adv_state == APP_ADV_STATE_SETTING_ADV_DATA)
                 {
                     appm_set_scan_rsp_data();
+                }
+            }
+            else
+            {
+                if(app_env.adv_state == APP_ADV_STATE_SETTING_ADV_DATA)
+                {
+                    // 设置广播数据失败时继续启动广播，避免状态永久卡在 SETTING_ADV_DATA
+                    app_env.adv_state = APP_ADV_STATE_CREATED;
+                    appm_start_advertising();
                 }
             }
         }break;
@@ -623,6 +640,15 @@ static int gapm_cmp_evt_handler(ke_msg_id_t const msgid,
                 {
                     app_env.adv_state = APP_ADV_STATE_CREATED;
                     // Start advertising activity
+                    appm_start_advertising();
+                }
+            }
+            else
+            {
+                if(app_env.adv_state == APP_ADV_STATE_SETTING_SCAN_RSP_DATA)
+                {
+                    // 设置扫描响应数据失败时继续启动广播，避免状态永久卡在 SETTING_SCAN_RSP_DATA
+                    app_env.adv_state = APP_ADV_STATE_CREATED;
                     appm_start_advertising();
                 }
             }
@@ -658,6 +684,19 @@ static int gapm_cmp_evt_handler(ke_msg_id_t const msgid,
                 if(app_env.adv_state == APP_ADV_STATE_STOPPING)
                 {
                     // Go created state
+                    app_env.adv_state = APP_ADV_STATE_CREATED;
+
+                    if (app_cbs.gap_callbacks.gap_adv_stop_evt_cb != NULL) {
+                        (*app_cbs.gap_callbacks.gap_adv_stop_evt_cb)(param->status);
+                    }
+                }
+            }
+            else
+            {
+                if(app_env.adv_state == APP_ADV_STATE_STOPPING)
+                {
+                    // 停止广播失败时强制回到 CREATED 并走 stop->delete->create 流程，
+                    // 否则 adv_state 永久卡在 STOPPING，tkl_ble_gap_adv_start 会空操作，广播无法恢复
                     app_env.adv_state = APP_ADV_STATE_CREATED;
 
                     if (app_cbs.gap_callbacks.gap_adv_stop_evt_cb != NULL) {

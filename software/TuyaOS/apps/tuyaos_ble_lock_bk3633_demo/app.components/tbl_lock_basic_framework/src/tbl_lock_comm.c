@@ -277,10 +277,23 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
 
 #if (TUYA_BLE_MAX_CONNECTIONS > 1)
         case ADV_BLE_EVT_CONNECT:
-            if (tbl_lock_parts_get_fitting_count() > 0 && TRUE == tuya_ble_multi_link_is_allow_start_advertising()) {
+        {
+            UINT8_T fitting_count = tbl_lock_parts_get_fitting_count();
+            BOOL_T  allow_adv     = tuya_ble_multi_link_is_allow_start_advertising();
+
+            tbl_lock_log_info("ble connect evt: fitting_count=%d, allow_adv=%d, conn_status[0]=%d, conn_status[1]=%d",
+                              fitting_count, allow_adv,
+                              tuya_ble_multi_link_connect_status_get(0),
+                              tuya_ble_multi_link_connect_status_get(1));
+
+            if (fitting_count > 0 && TRUE == allow_adv) {
+                OPERATE_RET ret = OPRT_OK;
+
                 tbl_lock_log_info("ble connect, start another adv(for fitting unlock)");
-                tal_ble_advertising_start(&adv_param);
+                ret = tal_ble_advertising_start(&adv_param);
+                tbl_lock_log_info("start another adv ret=%d", ret);
             }
+        }
         break;
 #endif
 
@@ -306,12 +319,10 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
             tbl_lock_ble_advertising_stop();
             tbl_lock_specific_adv_timeout_timer_stop();
 #elif (configSUPORT_SLEEP_MODE)
-            if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
-                adv_param.adv_interval_min = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
-                adv_param.adv_interval_max = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
-                tbl_lock_log_info("on demand adv timeout, ble adv start: [%d]", adv_param.adv_interval_min);
-                tal_ble_advertising_start(&adv_param);
-            }
+            adv_param.adv_interval_min = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
+            adv_param.adv_interval_max = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
+            tbl_lock_log_info("on demand adv timeout, ble adv start: [%d]", adv_param.adv_interval_min);
+            tal_ble_advertising_start(&adv_param);
 #endif
         break;
 
@@ -321,12 +332,19 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 tbl_lock_log_info("enter sleep without operate adv");
                 break;
             }
-#if (TUYA_BLE_MAX_CONNECTIONS == 1)
-            if (BONDING_CONN == tuya_ble_connect_status_get()) {
-                tbl_lock_log_info("enter sleep but ble conn, without adv");
-                break;
-            }
+            {
+#if (TUYA_BLE_MAX_CONNECTIONS > 1)
+                if (!tuya_ble_multi_link_is_allow_start_advertising()) {
+#else
+                if (BONDING_CONN == tuya_ble_connect_status_get() ||
+                    BONDING_UNAUTH_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_UNAUTH_CONN == tuya_ble_connect_status_get()) {
 #endif
+                    tbl_lock_log_info("enter sleep but ble conn, without adv");
+                    break;
+                }
+            }
             if (!tysl_app_mgt_data.lock_stu.bits1.lock_binding_stu) {
                 // lock unbinding stu, should not change or start adv when enter/exit sleep
                 break;
@@ -351,13 +369,19 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 tbl_lock_log_info("exit sleep without operate adv");
                 break;
             }
-
-#if (TUYA_BLE_MAX_CONNECTIONS == 1)
-            if (BONDING_CONN == tuya_ble_connect_status_get()) {
-                tbl_lock_log_info("exit sleep but ble conn, without adv");
-                break;
-            }
+            {
+#if (TUYA_BLE_MAX_CONNECTIONS > 1)
+                if (!tuya_ble_multi_link_is_allow_start_advertising()) {
+#else
+                if (BONDING_CONN == tuya_ble_connect_status_get() ||
+                    BONDING_UNAUTH_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_UNAUTH_CONN == tuya_ble_connect_status_get()) {
 #endif
+                    tbl_lock_log_info("exit sleep but ble conn, without adv");
+                    break;
+                }
+            }
             if (!tysl_app_mgt_data.lock_stu.bits1.lock_binding_stu) {
                 // lock unbinding stu, should not change or start adv when enter/exit sleep
                 break;
@@ -371,12 +395,19 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
 #if (SUPPORT_ADV_BEACON_LINKED_GW_DOORBELL_CALL)
         case ADV_RELEASE_DOORBELL_BEACON:
             tysl_app_mgt_data.specific_adv_period_stu = 0;
-            if (BONDING_CONN == tuya_ble_connect_status_get()) {
-                // Beacon adv might be connected or second adv
-                // here assumed that calling adv_stop in adv_closed_state will not result in exceptions
-                tal_ble_advertising_stop();
-                tbl_lock_log_info("release doorbell beacon, stop adv");
-                break;
+            {
+#if (TUYA_BLE_MAX_CONNECTIONS > 1)
+                if (!tuya_ble_multi_link_is_allow_start_advertising()) {
+#else
+                if (BONDING_CONN == tuya_ble_connect_status_get() ||
+                    BONDING_UNAUTH_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_UNAUTH_CONN == tuya_ble_connect_status_get()) {
+#endif
+                    tal_ble_advertising_stop();
+                    tbl_lock_log_info("release doorbell beacon, stop adv");
+                    break;
+                }
             }
 
             #if (configSUPORT_SLEEP_MODE)
@@ -395,8 +426,17 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
             tysl_app_mgt_data.specific_adv_period_stu = 0;
             tuya_ble_adv_change();
 
-            if (BONDING_CONN == tuya_ble_connect_status_get()) {
-                break;
+            {
+#if (TUYA_BLE_MAX_CONNECTIONS > 1)
+                if (!tuya_ble_multi_link_is_allow_start_advertising()) {
+#else
+                if (BONDING_CONN == tuya_ble_connect_status_get() ||
+                    BONDING_UNAUTH_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_CONN == tuya_ble_connect_status_get() ||
+                    UNBONDING_UNAUTH_CONN == tuya_ble_connect_status_get()) {
+#endif
+                    break;
+                }
             }
             #if (configSUPORT_SLEEP_MODE)
             if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {

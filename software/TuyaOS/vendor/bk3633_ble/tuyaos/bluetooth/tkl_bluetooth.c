@@ -678,7 +678,10 @@ OPERATE_RET tkl_ble_gap_adv_start(TKL_BLE_GAP_ADV_PARAMS_T CONST *p_adv_params)
 
         TKL_BLE_PRINTF("adv created, del first");
     } else if (app_env.adv_state == APP_ADV_STATE_STOPPING) {
-        // current is stopping
+        // current is stopping，记录本次启动请求，待 stop 完成后的 delete 回调里重新 create，
+        // 避免启动请求丢失导致广播永久停止
+        tkl_ble_mgr_info.is_adv_restart_after_stop_cb = TRUE;
+        TKL_BLE_PRINTF("adv stopping, restart after stop");
     } else if (app_env.adv_state == APP_ADV_STATE_DELETE) {
         tkl_ble_mgr_info.is_adv_restart_after_stop_cb = TRUE;
     } else {

@@ -185,13 +185,23 @@ STATIC VOID_T tuya_ble_evt_callback(TAL_BLE_EVT_PARAMS_T *p_event)
             tuya_ble_attach_ota_disconn_handler();
 #endif
 
-#if defined(TUYA_BLE_FEATURE_OTA_ENABLE) && (TUYA_BLE_FEATURE_OTA_ENABLE == 1)
-            if (tuya_ble_ota_disconn_handler() == 1) {
-                tbl_lock_ble_advertising_pending_start(ADV_BLE_EVT_DISCONNECT, TUYA_BLE_APP_CONTINUE_ADV_PERIOD_AFTER_DISCONNECT);
-            }
+            /* Only restart advertising when all BLE links are disconnected.
+             * If another peer (phone/gateway) is still connected, keep adv stopped. */
+#if (TUYA_BLE_MAX_CONNECTIONS > 1)
+            if (tuya_ble_multi_link_is_allow_start_advertising() == TRUE) {
 #else
-            tbl_lock_ble_advertising_pending_start(ADV_BLE_EVT_DISCONNECT, TUYA_BLE_APP_CONTINUE_ADV_PERIOD_AFTER_DISCONNECT);
+            {
 #endif
+#if defined(TUYA_BLE_FEATURE_OTA_ENABLE) && (TUYA_BLE_FEATURE_OTA_ENABLE == 1)
+                if (tuya_ble_ota_disconn_handler() == 1) {
+                    tbl_lock_ble_advertising_pending_start(ADV_BLE_EVT_DISCONNECT, TUYA_BLE_APP_CONTINUE_ADV_PERIOD_AFTER_DISCONNECT);
+                }
+#else
+                tbl_lock_ble_advertising_pending_start(ADV_BLE_EVT_DISCONNECT, TUYA_BLE_APP_CONTINUE_ADV_PERIOD_AFTER_DISCONNECT);
+#endif
+            } else {
+                TAL_PR_INFO("skip adv restart: other BLE link still active");
+            }
             tal_app_server_conn_handle = 0xFFFF;
         } break;
 
