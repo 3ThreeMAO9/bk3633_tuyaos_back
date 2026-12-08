@@ -718,6 +718,16 @@ OPERATE_RET tkl_ble_gap_adv_stop(VOID)
     return OPRT_OK;
 }
 
+BOOL_T tkl_ble_gap_adv_is_started(VOID)
+{
+    return (app_env.adv_state == APP_ADV_STATE_STARTED) ? TRUE : FALSE;
+}
+
+UINT8_T tkl_ble_gap_conn_num_get(VOID)
+{
+    return (UINT8_T)app_env.connum;
+}
+
 OPERATE_RET tkl_ble_gap_adv_rsp_data_set(TKL_BLE_DATA_T CONST *p_adv, TKL_BLE_DATA_T CONST *p_scan_rsp)
 {
     // set adv data

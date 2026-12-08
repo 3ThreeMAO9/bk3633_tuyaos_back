@@ -328,20 +328,21 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
 
 #if (configSUPORT_SLEEP_MODE)
         case ADV_ENTER_SLEEP:
-            if (tysl_app_mgt_data.specific_adv_period_stu) {
-                tbl_lock_log_info("enter sleep without operate adv");
-                break;
-            }
             {
+                UINT8_T conn_num = tal_ble_conn_num_get();
+
+                // 连接数已满，无需也无法广播
+                if (conn_num >= TUYA_BLE_MAX_CONNECTIONS) {
+                    tbl_lock_log_info("enter sleep, ble conn full(%d), without adv", conn_num);
+                    break;
+                }
 #if (TUYA_BLE_MAX_CONNECTIONS > 1)
-                if (!tuya_ble_multi_link_is_allow_start_advertising()) {
+                // 已有连接且不允许再开广播(如未绑定连接)，不打断现有连接
+                if (conn_num > 0 && !tuya_ble_multi_link_is_allow_start_advertising()) {
 #else
-                if (BONDING_CONN == tuya_ble_connect_status_get() ||
-                    BONDING_UNAUTH_CONN == tuya_ble_connect_status_get() ||
-                    UNBONDING_CONN == tuya_ble_connect_status_get() ||
-                    UNBONDING_UNAUTH_CONN == tuya_ble_connect_status_get()) {
+                if (conn_num > 0) {
 #endif
-                    tbl_lock_log_info("enter sleep but ble conn, without adv");
+                    tbl_lock_log_info("enter sleep, ble conn(%d) active, without adv", conn_num);
                     break;
                 }
             }
@@ -349,36 +350,35 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 // lock unbinding stu, should not change or start adv when enter/exit sleep
                 break;
             }
+            if (tal_ble_advertising_is_started()) {
+                tbl_lock_log_info("enter sleep, adv already running");
+                break;
+            }
 
-#if 0
-            // set default adv interval when enter sleep
-            adv_param.adv_interval_min = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5,
-            adv_param.adv_interval_max = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5,
-#else
-            // keep a period fast adv when enter sleep
+            // 兜底：休眠时若广播未运行则强制开启，保证手机随时可发起连接
             tysl_app_mgt_data.specific_adv_period_stu = 1;
             tbl_lock_specific_adv_timeout_timer_reset(period);
             next_adv_period = period;
-#endif
             tal_ble_advertising_start(&adv_param);
-            tbl_lock_log_info("enter sleep, keep a period[%d] fast adv", period);
+            tbl_lock_log_info("enter sleep, no adv, force start a period[%d] fast adv", period);
         break;
 
         case ADV_EXIT_SLEEP:
-            if (tysl_app_mgt_data.specific_adv_period_stu) {
-                tbl_lock_log_info("exit sleep without operate adv");
-                break;
-            }
             {
+                UINT8_T conn_num = tal_ble_conn_num_get();
+
+                // 连接数已满，无需也无法广播
+                if (conn_num >= TUYA_BLE_MAX_CONNECTIONS) {
+                    tbl_lock_log_info("exit sleep, ble conn full(%d), without adv", conn_num);
+                    break;
+                }
 #if (TUYA_BLE_MAX_CONNECTIONS > 1)
-                if (!tuya_ble_multi_link_is_allow_start_advertising()) {
+                // 已有连接且不允许再开广播(如未绑定连接)，不打断现有连接
+                if (conn_num > 0 && !tuya_ble_multi_link_is_allow_start_advertising()) {
 #else
-                if (BONDING_CONN == tuya_ble_connect_status_get() ||
-                    BONDING_UNAUTH_CONN == tuya_ble_connect_status_get() ||
-                    UNBONDING_CONN == tuya_ble_connect_status_get() ||
-                    UNBONDING_UNAUTH_CONN == tuya_ble_connect_status_get()) {
+                if (conn_num > 0) {
 #endif
-                    tbl_lock_log_info("exit sleep but ble conn, without adv");
+                    tbl_lock_log_info("exit sleep, ble conn(%d) active, without adv", conn_num);
                     break;
                 }
             }
@@ -386,9 +386,14 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 // lock unbinding stu, should not change or start adv when enter/exit sleep
                 break;
             }
+            if (tal_ble_advertising_is_started()) {
+                tbl_lock_log_info("exit sleep, adv already running");
+                break;
+            }
 
+            // 兜底：唤醒时若广播未运行则强制开启
             tal_ble_advertising_start(&adv_param);
-            tbl_lock_log_info("exit sleep, ble fast adv start: [%d]", adv_param.adv_interval_min);
+            tbl_lock_log_info("exit sleep, no adv, force fast adv start: [%d]", adv_param.adv_interval_min);
         break;
 #endif
 

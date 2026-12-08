@@ -168,6 +168,20 @@ OPERATE_RET tal_ble_advertising_data_set(TAL_BLE_DATA_T *p_adv, TAL_BLE_DATA_T *
 OPERATE_RET tal_ble_advertising_stop(VOID_T);
 
 /**
+ * @brief   Check whether advertising is currently running
+ * @param   VOID_T
+ * @return  TRUE: advertising is started, FALSE: not advertising
+ */
+BOOL_T tal_ble_advertising_is_started(VOID_T);
+
+/**
+ * @brief   Get the number of active BLE connections
+ * @param   VOID_T
+ * @return  active connection count
+ */
+UINT8_T tal_ble_conn_num_get(VOID_T);
+
+/**
  * @brief   Updating advertising data
  * @param   [in] p_adv :        Data to be used in advertisement packets
  *          [in] p_rsp :        Data to be used in scan response packets.
