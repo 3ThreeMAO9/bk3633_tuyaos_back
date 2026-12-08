@@ -417,8 +417,8 @@ extern "C" {
 #define TUYA_BLE_MAX_CONNECTIONS                        1
 #endif
 
-#if (TUYA_BLE_MAX_CONNECTIONS!= 1 && TUYA_BLE_MAX_CONNECTIONS!= 2)
-#error "Current ble max connection must 1 or 2!"
+#if (TUYA_BLE_MAX_CONNECTIONS < 1 || TUYA_BLE_MAX_CONNECTIONS > 3)
+#error "Current ble max connection must be 1 to 3!"
 #endif
 
 /*

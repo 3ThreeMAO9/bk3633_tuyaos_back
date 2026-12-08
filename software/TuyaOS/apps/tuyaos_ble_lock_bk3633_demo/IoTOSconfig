@@ -233,14 +233,14 @@ if (configUSE_BLE_MODULE)
         if (SUPPORT_FITTING_MULTILINK_UNLOCK)
             config TUYA_BLE_MAX_CONNECTIONS
                 int #"config ble max connections"
-                range 1 2
-                default 2
+                range 1 3
+                default 3
 
             if (BLE_PLATFORM_BK3633)
                 config BOARD_BLE_MAX_CON_NUM
                     int #"board ble max conn num"
-                    range 1 2
-                    default 2
+                    range 1 3
+                    default 3
             endif
         endif
 

@@ -281,10 +281,10 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
             UINT8_T fitting_count = tbl_lock_parts_get_fitting_count();
             BOOL_T  allow_adv     = tuya_ble_multi_link_is_allow_start_advertising();
 
-            tbl_lock_log_info("ble connect evt: fitting_count=%d, allow_adv=%d, conn_status[0]=%d, conn_status[1]=%d",
-                              fitting_count, allow_adv,
-                              tuya_ble_multi_link_connect_status_get(0),
-                              tuya_ble_multi_link_connect_status_get(1));
+            tbl_lock_log_info("ble connect evt: fitting_count=%d, allow_adv=%d", fitting_count, allow_adv);
+            for (UINT8_T i = 0; i < TUYA_BLE_MAX_CONNECTIONS; i++) {
+                tbl_lock_log_info("conn_status[%d]=%d", i, tuya_ble_multi_link_connect_status_get(i));
+            }
 
             if (fitting_count > 0 && TRUE == allow_adv) {
                 OPERATE_RET ret = OPRT_OK;
