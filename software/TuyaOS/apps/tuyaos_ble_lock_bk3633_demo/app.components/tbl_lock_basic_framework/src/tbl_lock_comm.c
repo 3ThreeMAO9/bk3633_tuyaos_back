@@ -185,21 +185,31 @@ BOOL_T tbl_lock_is_within_disturb_mode_timeslot(VOID_T)
 // 1) 周期性强制重建：间隔 TBL_LOCK_ADV_PERIODIC_REBUILD_SEC，判据不依赖
 //    tal_ble_advertising_is_started()，用于覆盖"协议栈状态显示 STARTED、
 //    但空口实际已经停止"的盲区；
-// 2) 广播确实没有在运行时连续计数：连续多个休眠周期异常则强制重建，
-//    重建后仍不可用则软复位兜底。
+// 2) 广播确实没有在运行时计时：超过 TBL_LOCK_ADV_RESET_TIMEOUT_SEC 仍拉不起来，
+//    直接软复位兜底。
 // 目的是避免现场出现"广播永久丢失、只能人工重新上电"的情况。
-#define TBL_LOCK_ADV_PERIODIC_REBUILD_SEC   (60)
+//
+// 注意：周期重建分支不能提前 return。设备无广播时会长时间深度睡眠(实测整机 30uA)，
+// 应用可能很稀疏才被唤醒一次；如果周期重建后直接返回，下面的"未运行"计时永远
+// 不会推进，软复位兜底也就永远不会触发，表现为只能断电恢复。
+#define TBL_LOCK_ADV_PERIODIC_REBUILD_SEC   (30)
+#define TBL_LOCK_ADV_RESET_TIMEOUT_SEC      (60)
 
 STATIC UINT8_T  s_adv_lost_cnt        = 0;
 STATIC UINT32_T s_adv_last_rebuild_ts = 0;
+STATIC UINT32_T s_adv_lost_since_ts   = 0;
 
 STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
 {
     UINT32_T now_ts = 0;
+    BOOL_T   rtc_ok = FALSE;
+    BOOL_T   started = FALSE;
+    BOOL_T   rebuilt = FALSE;
 
     if (!tysl_app_mgt_data.lock_stu.bits1.lock_binding_stu) {
         s_adv_lost_cnt = 0;
         s_adv_last_rebuild_ts = 0;
+        s_adv_lost_since_ts = 0;
         return FALSE;
     }
 
@@ -207,6 +217,7 @@ STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
         // 连接(手机/网关/keypad)或开锁操作中：不重建广播，断开后重新开始计时
         s_adv_lost_cnt = 0;
         s_adv_last_rebuild_ts = 0;
+        s_adv_lost_since_ts = 0;
         return FALSE;
     }
 
@@ -217,27 +228,46 @@ STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
     }
 #endif
 
-    // 周期性无条件重建：不判断 is_started()，专门覆盖"假 STARTED"的情况
-    if (tal_rtc_time_get(&now_ts) == OPRT_OK) {
+    rtc_ok = (tal_rtc_time_get(&now_ts) == OPRT_OK);
+
+    // 周期性验证重建：只针对"本地状态显示 STARTED"的情况，专门覆盖
+    // "协议栈状态显示 STARTED、但空口实际已经停止"的盲区。
+    // 未 STARTED 的情况交给下面的计数/超时逻辑，避免打断正在进行的创建/建链流程。
+    started = tal_ble_advertising_is_started();
+    if (rtc_ok && started) {
         if (s_adv_last_rebuild_ts == 0) {
             s_adv_last_rebuild_ts = now_ts;
         } else if ((now_ts - s_adv_last_rebuild_ts) >= TBL_LOCK_ADV_PERIODIC_REBUILD_SEC) {
             s_adv_last_rebuild_ts = now_ts;
-            tbl_lock_log_info("adv health: periodic rebuild adv, ts=%d", now_ts);
+            tbl_lock_log_info("adv health: periodic verify rebuild adv, ts=%d", now_ts);
             tkl_ble_gap_adv_force_restart();
-            return TRUE;
+            rebuilt = TRUE;
         }
     }
 
-    if (tal_ble_advertising_is_started()) {
+    if (started) {
         s_adv_lost_cnt = 0;
-        return FALSE;
+        s_adv_lost_since_ts = 0;
+        return rebuilt;
     }
 
+    // 广播未运行：这里继续累计，即使本次已经做过周期重建也要统计，
+    // 否则稀疏唤醒时会一直停在周期分支、永远无法升级到软复位。
     if (s_adv_lost_cnt < 0xFF) {
         s_adv_lost_cnt++;
     }
     tbl_lock_log_info("adv health: adv not running, cnt=%d", s_adv_lost_cnt);
+
+    if (rtc_ok) {
+        if (s_adv_lost_since_ts == 0) {
+            s_adv_lost_since_ts = now_ts;
+        } else if ((now_ts - s_adv_lost_since_ts) >= TBL_LOCK_ADV_RESET_TIMEOUT_SEC) {
+            tbl_lock_log_info("adv health: adv lost for %d s, system reset",
+                              (now_ts - s_adv_lost_since_ts));
+            tkl_system_reset();
+            return TRUE;
+        }
+    }
 
     if (s_adv_lost_cnt >= 10) {
         tbl_lock_log_info("adv health: rebuild failed, system reset");
@@ -246,12 +276,16 @@ STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
     } else if (s_adv_lost_cnt >= 3) {
         tbl_lock_log_info("adv health: force rebuild adv");
         tkl_ble_gap_adv_force_restart();
-        return TRUE;
+        rebuilt = TRUE;
     }
 
-    return FALSE;
+    return rebuilt;
 }
 #endif
+
+// 休眠期间固定广播间隔：500ms。
+// 不使用 1s 慢速广播(网关低占空比扫描容易扫不到)，也不使用 100ms 快广播(增加休眠功耗)。
+#define TBL_LOCK_SLEEP_ADV_INTERVAL_MS   (500)
 
 OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt, UINT32_T period)
 {
@@ -345,8 +379,8 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
 
 #if (configSUPORT_SLEEP_MODE)
             if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
-                adv_param.adv_interval_min = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
-                adv_param.adv_interval_max = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
+                adv_param.adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+                adv_param.adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
                 tbl_lock_log_info("release phonekey adv at sleep mode, ble adv start: [%d]", adv_param.adv_interval_min);
             }
 #endif
@@ -402,14 +436,17 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
         break;
 
         case ADV_ON_DEMAND_TIMEOUT:
-            tysl_app_mgt_data.specific_adv_period_stu = 0;
 #if (configLOCK_BLE_CONTINUE_ADV_MODE == 0)
+            tysl_app_mgt_data.specific_adv_period_stu = 0;
             tbl_lock_ble_advertising_stop();
             tbl_lock_specific_adv_timeout_timer_stop();
 #elif (configSUPORT_SLEEP_MODE)
-            adv_param.adv_interval_min = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
-            adv_param.adv_interval_max = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
-            tbl_lock_log_info("on demand adv timeout, ble adv start: [%d]", adv_param.adv_interval_min);
+            // 快广播周期结束后，统一回落到固定的 500ms 休眠广播间隔：
+            // 不使用 1s 慢速广播(网关低占空比扫描容易扫不到)，保持网关/keypad 可连接。
+            // specific_adv_period_stu 保持为 1，后续休眠/唤醒不再重复 stop/start，避免广播空窗。
+            adv_param.adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+            adv_param.adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+            tbl_lock_log_info("on demand adv timeout, fixed sleep adv interval: [%d]", adv_param.adv_interval_min);
             tal_ble_advertising_start(&adv_param);
 #endif
         break;
@@ -439,19 +476,21 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 break;
             }
             // 只有处于 fast adv 周期内且广播确实在运行才跳过；
-            // 若广播已回落到默认慢速间隔(ADV_ON_DEMAND_TIMEOUT 之后的 1s)，必须重新拉起 fast adv，
+            // 若广播未运行，必须按固定的 500ms 休眠广播间隔重新拉起，
             // 否则网关按低占空比扫描时很难扫到，表现为网关开锁非常慢、甚至无连接无打印。
             if (tal_ble_advertising_is_started() && tysl_app_mgt_data.specific_adv_period_stu) {
                 tbl_lock_log_info("enter sleep, adv already running");
                 break;
             }
 
-            // 兜底：广播未运行或已回落到慢速间隔，强制开启/恢复 fast adv
+            // 兜底：广播未运行，按固定的 500ms 休眠广播间隔强制开启
+            adv_param.adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+            adv_param.adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
             tysl_app_mgt_data.specific_adv_period_stu = 1;
             tbl_lock_specific_adv_timeout_timer_reset(period);
             next_adv_period = period;
             tal_ble_advertising_start(&adv_param);
-            tbl_lock_log_info("enter sleep, force start a period[%d] fast adv", period);
+            tbl_lock_log_info("enter sleep, force start a period[%d] sleep adv", period);
         break;
 
         case ADV_EXIT_SLEEP:
@@ -483,9 +522,11 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 break;
             }
 
-            // 兜底：唤醒时若广播未运行或已回落到慢速间隔，强制恢复 fast adv
+            // 兜底：唤醒时若广播未运行，按固定的 500ms 休眠广播间隔强制恢复
+            adv_param.adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+            adv_param.adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
             tal_ble_advertising_start(&adv_param);
-            tbl_lock_log_info("exit sleep, force fast adv start: [%d]", adv_param.adv_interval_min);
+            tbl_lock_log_info("exit sleep, force sleep adv start: [%d]", adv_param.adv_interval_min);
         break;
 #endif
 
@@ -509,8 +550,8 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
 
             #if (configSUPORT_SLEEP_MODE)
             if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
-                adv_param.adv_interval_min = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
-                adv_param.adv_interval_max = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
+                adv_param.adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+                adv_param.adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
             }
             #endif
             tbl_lock_log_info("release doorbell beacon, ble adv start: [%d]", adv_param.adv_interval_min);
@@ -537,8 +578,8 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
             }
             #if (configSUPORT_SLEEP_MODE)
             if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
-                adv_param.adv_interval_min = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
-                adv_param.adv_interval_max = TUYA_BLE_APP_DEFAULT_ADV_INTERVAL*8/5;
+                adv_param.adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+                adv_param.adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
             }
             #endif
             tbl_lock_log_info("release gw conn req, ble adv start: [%d]", adv_param.adv_interval_min);
