@@ -257,6 +257,11 @@ VOID_T tkl_ble_gap_adv_delete_evt_handle(UINT8_T status)
 {
     TKL_BLE_PRINTF("~~~ adv del ~~~");
 
+    // delete 完成后 activity 已被删除，广播一定不在运行，必须同步清掉运行标志。
+    // 否则下次 adv_start 走 IDLE 分支时会因为 is_advertising 仍为 TRUE 而对已删除的
+    // activity 发 GAPM_STOP_ACTIVITY；若该命令没有完成事件，状态会永久卡在 STOPPING。
+    tkl_ble_mgr_info.is_advertising = FALSE;
+
     if (tkl_ble_mgr_info.is_adv_restart_after_stop_cb) {
         tkl_ble_mgr_info.is_adv_restart_after_stop_cb = FALSE;
 
@@ -715,6 +720,32 @@ OPERATE_RET tkl_ble_gap_adv_stop(VOID)
     }
 
     tkl_ble_mgr_info.is_advertising = FALSE;
+    return OPRT_OK;
+}
+
+OPERATE_RET tkl_ble_gap_adv_force_restart(VOID)
+{
+    TKL_BLE_PRINTF("%s, adv_state=%d", __func__, app_env.adv_state);
+
+    // 强制重建广播：清掉所有等待/中间标志，绕过 STOPPING/STARTING 等可能已经卡死的状态，
+    // 直接走"删除所有 activity -> 重新创建广播"的路径。
+    tkl_ble_mgr_info.is_adv_restart_need_update_param = FALSE;
+    tkl_ble_mgr_info.wanted_to_stop_adv              = FALSE;
+    tkl_ble_mgr_info.is_adv_restart_after_stop_cb    = TRUE;
+
+    if (app_env.adv_state == APP_ADV_STATE_STARTED) {
+        // 广播仍在运行(周期性重建会走到这里)：先正常停止，stop 完成回调里会自动
+        // delete + create，不要对已启动的 activity 直接下发删除命令。
+        appm_stop_advertising();
+        return OPRT_OK;
+    }
+
+    tkl_ble_mgr_info.is_advertising                  = FALSE;
+
+    // 先置 IDLE，保证 delete 完成回调(adv_del_evt)里的 create 能执行
+    app_env.adv_state = APP_ADV_STATE_IDLE;
+    appm_delete_advertising();
+
     return OPRT_OK;
 }
 

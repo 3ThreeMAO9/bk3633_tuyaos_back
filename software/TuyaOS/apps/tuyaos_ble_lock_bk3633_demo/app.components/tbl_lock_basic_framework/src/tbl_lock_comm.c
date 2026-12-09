@@ -19,6 +19,10 @@
 #include "tbl_lock_fitting_blec_app.h"
 #endif
 
+/* vendor tkl 层接口：强制重建广播 / 软复位，用于广播自愈看门狗 */
+extern OPERATE_RET tkl_ble_gap_adv_force_restart(VOID_T);
+extern VOID_T tkl_system_reset(VOID_T);
+
 /***********************************************************************
  ********************* constant ( macro and enum ) *********************
  **********************************************************************/
@@ -176,6 +180,79 @@ BOOL_T tbl_lock_is_within_disturb_mode_timeslot(VOID_T)
 }
 
 #if (configUSE_BLE_MODULE)
+#if (configSUPORT_SLEEP_MODE && (configLOCK_BLE_CONTINUE_ADV_MODE != 0))
+// 广播自愈看门狗：只在"已绑定且无连接"时生效，连接/操作期间一律跳过，避免打断连接。
+// 1) 周期性强制重建：间隔 TBL_LOCK_ADV_PERIODIC_REBUILD_SEC，判据不依赖
+//    tal_ble_advertising_is_started()，用于覆盖"协议栈状态显示 STARTED、
+//    但空口实际已经停止"的盲区；
+// 2) 广播确实没有在运行时连续计数：连续多个休眠周期异常则强制重建，
+//    重建后仍不可用则软复位兜底。
+// 目的是避免现场出现"广播永久丢失、只能人工重新上电"的情况。
+#define TBL_LOCK_ADV_PERIODIC_REBUILD_SEC   (60)
+
+STATIC UINT8_T  s_adv_lost_cnt        = 0;
+STATIC UINT32_T s_adv_last_rebuild_ts = 0;
+
+STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
+{
+    UINT32_T now_ts = 0;
+
+    if (!tysl_app_mgt_data.lock_stu.bits1.lock_binding_stu) {
+        s_adv_lost_cnt = 0;
+        s_adv_last_rebuild_ts = 0;
+        return FALSE;
+    }
+
+    if (tal_ble_conn_num_get() != 0) {
+        // 连接(手机/网关/keypad)或开锁操作中：不重建广播，断开后重新开始计时
+        s_adv_lost_cnt = 0;
+        s_adv_last_rebuild_ts = 0;
+        return FALSE;
+    }
+
+#if (configUSE_PHONEKEY_MODULE)
+    if (tysl_app_mgt_data.request_phonekey_beacon_stu != 0) {
+        // 手机钥匙信标过程中不重建，避免打断手机开锁
+        return FALSE;
+    }
+#endif
+
+    // 周期性无条件重建：不判断 is_started()，专门覆盖"假 STARTED"的情况
+    if (tal_rtc_time_get(&now_ts) == OPRT_OK) {
+        if (s_adv_last_rebuild_ts == 0) {
+            s_adv_last_rebuild_ts = now_ts;
+        } else if ((now_ts - s_adv_last_rebuild_ts) >= TBL_LOCK_ADV_PERIODIC_REBUILD_SEC) {
+            s_adv_last_rebuild_ts = now_ts;
+            tbl_lock_log_info("adv health: periodic rebuild adv, ts=%d", now_ts);
+            tkl_ble_gap_adv_force_restart();
+            return TRUE;
+        }
+    }
+
+    if (tal_ble_advertising_is_started()) {
+        s_adv_lost_cnt = 0;
+        return FALSE;
+    }
+
+    if (s_adv_lost_cnt < 0xFF) {
+        s_adv_lost_cnt++;
+    }
+    tbl_lock_log_info("adv health: adv not running, cnt=%d", s_adv_lost_cnt);
+
+    if (s_adv_lost_cnt >= 10) {
+        tbl_lock_log_info("adv health: rebuild failed, system reset");
+        tkl_system_reset();
+        return TRUE;
+    } else if (s_adv_lost_cnt >= 3) {
+        tbl_lock_log_info("adv health: force rebuild adv");
+        tkl_ble_gap_adv_force_restart();
+        return TRUE;
+    }
+
+    return FALSE;
+}
+#endif
+
 OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt, UINT32_T period)
 {
     STATIC lock_adv_evt_t next_adv_evt = ADV_EVENT_NULL;
@@ -186,6 +263,17 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
         .adv_interval_max = TUYA_BLE_APP_FAST_ADV_INTERVAL*8/5,
         .adv_type = TAL_BLE_ADV_TYPE_CS_UNDIR,
     };
+
+#if (configSUPORT_SLEEP_MODE && (configLOCK_BLE_CONTINUE_ADV_MODE != 0))
+    // 每个休眠/唤醒周期做一次广播健康检查（自愈看门狗）；
+    // 已发起强制重建时直接返回，由广播状态机自己完成 停止->删除->创建->启动 流程，
+    // 避免和下面的启动请求互相干扰。
+    if (adv_start_evt == ADV_ENTER_SLEEP || adv_start_evt == ADV_EXIT_SLEEP) {
+        if (tbl_lock_adv_health_watchdog()) {
+            return OPRT_OK;
+        }
+    }
+#endif
 
 #if (configUSE_PHONEKEY_MODULE)
     if (tysl_app_mgt_data.request_phonekey_beacon_stu != 0 && \
@@ -350,17 +438,20 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 // lock unbinding stu, should not change or start adv when enter/exit sleep
                 break;
             }
-            if (tal_ble_advertising_is_started()) {
+            // 只有处于 fast adv 周期内且广播确实在运行才跳过；
+            // 若广播已回落到默认慢速间隔(ADV_ON_DEMAND_TIMEOUT 之后的 1s)，必须重新拉起 fast adv，
+            // 否则网关按低占空比扫描时很难扫到，表现为网关开锁非常慢、甚至无连接无打印。
+            if (tal_ble_advertising_is_started() && tysl_app_mgt_data.specific_adv_period_stu) {
                 tbl_lock_log_info("enter sleep, adv already running");
                 break;
             }
 
-            // 兜底：休眠时若广播未运行则强制开启，保证手机随时可发起连接
+            // 兜底：广播未运行或已回落到慢速间隔，强制开启/恢复 fast adv
             tysl_app_mgt_data.specific_adv_period_stu = 1;
             tbl_lock_specific_adv_timeout_timer_reset(period);
             next_adv_period = period;
             tal_ble_advertising_start(&adv_param);
-            tbl_lock_log_info("enter sleep, no adv, force start a period[%d] fast adv", period);
+            tbl_lock_log_info("enter sleep, force start a period[%d] fast adv", period);
         break;
 
         case ADV_EXIT_SLEEP:
@@ -386,14 +477,15 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 // lock unbinding stu, should not change or start adv when enter/exit sleep
                 break;
             }
-            if (tal_ble_advertising_is_started()) {
+            // 同上：处于 fast adv 周期内且广播在运行才跳过
+            if (tal_ble_advertising_is_started() && tysl_app_mgt_data.specific_adv_period_stu) {
                 tbl_lock_log_info("exit sleep, adv already running");
                 break;
             }
 
-            // 兜底：唤醒时若广播未运行则强制开启
+            // 兜底：唤醒时若广播未运行或已回落到慢速间隔，强制恢复 fast adv
             tal_ble_advertising_start(&adv_param);
-            tbl_lock_log_info("exit sleep, no adv, force fast adv start: [%d]", adv_param.adv_interval_min);
+            tbl_lock_log_info("exit sleep, force fast adv start: [%d]", adv_param.adv_interval_min);
         break;
 #endif
 

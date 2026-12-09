@@ -279,16 +279,28 @@ static int gapm_activity_stopped_ind_handler(ke_msg_id_t const msgid,
 {
     uart_printf("%s,type=%x, adv_stop=%d\r\n",__func__,p_param->actv_type, p_param->per_adv_stop);
 
-    if ((app_env.adv_state == APP_ADV_STATE_STARTED) && (p_param->actv_type == GAPM_ACTV_TYPE_ADV))
+    if (p_param->actv_type == GAPM_ACTV_TYPE_ADV)
     {
-        // Act as if activity had been stopped by the application
-        // Go created state
-        if (p_param->per_adv_stop) {
-            uart_printf("adv stop because connect\r\n");
+        if (app_env.adv_state == APP_ADV_STATE_STARTED)
+        {
+            // Act as if activity had been stopped by the application
+            // Go created state
+            if (p_param->per_adv_stop) {
+                uart_printf("adv stop because connect\r\n");
+                app_env.adv_state = APP_ADV_STATE_CREATED;
+            } else {
+                uart_printf("adv stop \r\n");
+                appm_stop_advertising();
+            }
+        }
+        else if (app_env.adv_state == APP_ADV_STATE_STARTING)
+        {
+            // 启动命令还没完成时，协议栈已经把广播停掉了(通常是连接建立)。
+            // 如果忽略该指示，随后的 START 完成事件会把状态误置为 STARTED，
+            // 上层 is_started() 一直返回真，休眠/唤醒都不会重建广播，只能断电恢复。
+            // 这里回到 CREATED，让 START 完成事件被忽略，后续由上层重新发起广播。
+            uart_printf("adv stop while starting\r\n");
             app_env.adv_state = APP_ADV_STATE_CREATED;
-        } else {
-            uart_printf("adv stop \r\n");
-            appm_stop_advertising();
         }
     }
 

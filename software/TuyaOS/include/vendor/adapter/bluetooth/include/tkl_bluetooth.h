@@ -96,6 +96,14 @@ OPERATE_RET tkl_ble_gap_adv_stop(VOID);
 BOOL_T tkl_ble_gap_adv_is_started(VOID);
 
 /**
+ * @brief   Force rebuild advertising (delete all activities then create/start again)
+ * @param   VOID
+ * @return  OPRT_OK on success
+ * @note    Used to recover from a stuck adv state machine (e.g. lost command completion).
+ * */
+OPERATE_RET tkl_ble_gap_adv_force_restart(VOID);
+
+/**
  * @brief   Get the number of active BLE connections
  * @param   VOID
  * @return  active connection count
