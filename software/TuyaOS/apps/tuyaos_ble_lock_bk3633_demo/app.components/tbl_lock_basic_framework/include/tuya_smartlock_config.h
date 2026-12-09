@@ -327,7 +327,7 @@ extern "C" {
  * @param ALONG_WITH_OPERATE_DOORLOCK   //!< Along with unlocking
 **/
 
-#define STORAGE_AUTH_RECORD_POLICY      ( ALONG_WITH_OPERATE_DOORLOCK )
+#define STORAGE_AUTH_RECORD_POLICY      ( WAIT_OPERATE_DOORLOCK_FINISH )
 
 //!< language default params config
 #ifndef LANGUAGE_ADJUSTABLE_LEVELS
