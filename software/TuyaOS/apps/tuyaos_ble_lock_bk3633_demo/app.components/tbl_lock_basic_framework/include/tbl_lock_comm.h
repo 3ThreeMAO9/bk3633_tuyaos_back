@@ -127,6 +127,19 @@ BOOL_T tbl_lock_is_within_disturb_mode_timeslot(VOID_T);
  */
 OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_evt, UINT32_T period);
 
+#if (configUSE_BLE_MODULE)
+/**
+ * @brief tbl_lock_ble_sleep_adv_prepare
+ *
+ * @param[in] none
+ *
+ * @return TRUE: allow to sleep; FALSE: advertising is being started, delay this sleep
+ * @note   Must be called while the CPU is still running (sleep decision stage), never
+ *         issue adv commands right before tal_cpu_allow_sleep().
+ */
+BOOL_T tbl_lock_ble_sleep_adv_prepare(VOID_T);
+#endif
+
 /**
  * @brief tbl_lock_ble_advertising_stop
  *

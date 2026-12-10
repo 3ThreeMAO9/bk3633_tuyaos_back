@@ -106,6 +106,14 @@
 
 static uint8_t phy_change_state=0;
 
+/* 广播创建失败的有界重试：先清理广播活动再重建，超过上限用软复位兜底，
+ * 避免 create 返回 0x9C(LL_ERR_COMMAND_DISALLOWED) 之后永久无广播。 */
+#define ADV_CREATE_RETRY_MAX            (3)
+static uint8_t s_adv_create_fail_cnt = 0;
+
+extern OPERATE_RET tkl_ble_gap_adv_force_restart(VOID_T);
+extern VOID_T tkl_system_reset(VOID_T);
+
 //!< stack events cb to application
 app_callback_t app_cbs;
 
@@ -614,13 +622,25 @@ static int gapm_cmp_evt_handler(ke_msg_id_t const msgid,
 
                // else if(app_env.mesh_adv_state == APP_ADV_STATE_CREATING)
                //     appm_mesh_adv_fsm_next();  
+                s_adv_create_fail_cnt = 0;
             }
             else
             {
                 if(app_env.adv_state == APP_ADV_STATE_CREATING)
                 {
-                    // 创建广播失败时回到 IDLE，避免状态永久卡在 CREATING 导致后续 adv_start 无法恢复
-                    app_env.adv_state = APP_ADV_STATE_IDLE;
+                    // 创建广播失败(常见为 0x9C COMMAND_DISALLOWED，通常是上一次
+                    // 进休眠前下发的广播命令链没执行完，协议栈与控制器状态不一致)。
+                    // 这里必须真正重试：清理广播活动后由 delete 完成事件重新 create，
+                    // 否则状态停在 IDLE 且没有任何路径会再开广播(睡下后可能不再唤醒)。
+                    if (s_adv_create_fail_cnt < ADV_CREATE_RETRY_MAX) {
+                        s_adv_create_fail_cnt++;
+                        uart_printf("adv create failed 0x%x, rebuild %d\r\n",
+                                    param->status, s_adv_create_fail_cnt);
+                        tkl_ble_gap_adv_force_restart();
+                    } else {
+                        uart_printf("adv create failed 0x%x, reset system\r\n", param->status);
+                        tkl_system_reset();
+                    }
                 }
             }
         }break;

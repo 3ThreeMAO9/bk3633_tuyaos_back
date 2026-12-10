@@ -300,6 +300,64 @@ STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
 // 断开后保留的重连窗口时长。原为 30s，网关快速连断时会被反复刷新，收敛到 5s。
 #define TBL_LOCK_DISCONNECT_RECONN_PERIOD_MS (5000)
 
+#if (configSUPORT_SLEEP_MODE && (configLOCK_BLE_CONTINUE_ADV_MODE != 0))
+// 休眠前广播兜底。
+// 在休眠决策阶段(lp_mgr_sleep_allowed_check)确认广播已经在跑：若没有，就在 CPU
+// 仍然运行的时候把广播拉起来，并返回 FALSE 推迟本次休眠。绝不能在 __enter_sleep()
+// 最后一步(紧接着 tal_cpu_allow_sleep())才下发广播命令：GAPM(delete/create/
+// set data/start)命令链会在挂起前被截断，协议栈与控制器状态错位，下次唤醒 create
+// 返回 0x9C(LL_ERR_COMMAND_DISALLOWED)，SDK 又不重试，表现为永久无广播。
+// 最多推迟 TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY 次，避免广播异常时永远不休眠。
+#define TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY   (3)
+
+STATIC UINT8_T s_sleep_adv_retry_cnt = 0;
+
+BOOL_T tbl_lock_ble_sleep_adv_prepare(VOID_T)
+{
+    TAL_BLE_ADV_PARAMS_T adv_param = {
+        .adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5,
+        .adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5,
+        .adv_type = TAL_BLE_ADV_TYPE_CS_UNDIR,
+    };
+
+    if (!tysl_app_mgt_data.lock_stu.bits1.lock_binding_stu) {
+        s_sleep_adv_retry_cnt = 0;
+        return TRUE;
+    }
+
+    if (tal_ble_conn_num_get() != 0) {
+        // 有连接时不需要也不允许再开广播，不打断连接
+        s_sleep_adv_retry_cnt = 0;
+        return TRUE;
+    }
+
+#if (configUSE_PHONEKEY_MODULE)
+    if (tysl_app_mgt_data.request_phonekey_beacon_stu != 0) {
+        // 手机钥匙信标过程中不打断
+        s_sleep_adv_retry_cnt = 0;
+        return TRUE;
+    }
+#endif
+
+    if (tal_ble_advertising_is_started()) {
+        s_sleep_adv_retry_cnt = 0;
+        return TRUE;
+    }
+
+    if (s_sleep_adv_retry_cnt < TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY) {
+        s_sleep_adv_retry_cnt++;
+        tal_ble_advertising_start(&adv_param);
+        tbl_lock_log_info("sleep adv prepare: adv not running, start(%d/%d), delay sleep",
+                          s_sleep_adv_retry_cnt, TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY);
+        return FALSE;
+    }
+
+    tbl_lock_log_info("sleep adv prepare: adv start failed, allow sleep");
+    s_sleep_adv_retry_cnt = 0;
+    return TRUE;
+}
+#endif
+
 OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt, UINT32_T period)
 {
     STATIC lock_adv_evt_t next_adv_evt = ADV_EVENT_NULL;
@@ -504,14 +562,19 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 break;
             }
 
-            // 兜底：广播未运行，按固定的 500ms 休眠广播间隔强制开启
-            adv_param.adv_interval_min = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
-            adv_param.adv_interval_max = TBL_LOCK_SLEEP_ADV_INTERVAL_MS*8/5;
+            // 注意：这里绝不能再下发广播命令。此刻已走到 __enter_sleep() 最后一步，
+            // 紧接着就会 tal_cpu_allow_sleep()，GAPM(delete/create/set data/start)
+            // 命令链会在挂起前被截断，导致协议栈与控制器状态错位：下次唤醒
+            // create 返回 0x9C(LL_ERR_COMMAND_DISALLOWED)，且 SDK 不重试，
+            // 设备就此永久无广播。广播兜底已在休眠决策阶段
+            // (lp_mgr_sleep_allowed_check -> tbl_lock_ble_sleep_adv_prepare, CPU 仍在
+            // 运行时)完成，只有确认广播已运行才允许休眠。
+            // 此处仅保留周期调度，若异常进入该分支，下一次唤醒会重新拉起广播。
             tysl_app_mgt_data.specific_adv_period_stu = 1;
             tbl_lock_specific_adv_timeout_timer_reset(period);
             next_adv_period = period;
-            tal_ble_advertising_start(&adv_param);
-            tbl_lock_log_info("enter sleep, force start a period[%d] sleep adv", period);
+            tbl_lock_log_info("enter sleep, no adv cmd here (adv started:%d)",
+                              tal_ble_advertising_is_started());
         break;
 
         case ADV_EXIT_SLEEP:
