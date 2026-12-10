@@ -152,6 +152,15 @@ BOOL_T lp_mgr_sleep_allowed_check(VOID_T)
         return FALSE;
     }
 
+    // 电机正在动作时绝不允许休眠。
+    // 休眠会挂起软件定时器与角度采集，电机就失去"按角度到位停止"和"超时停止"
+    // 的依据，只能等下一次唤醒才被制动。现场表现为：网关下发开锁后打印立刻出来
+    // (motor start)，但锁要几十秒后才真正动作。
+    if (tdl_motor_ops.get_speed() != 0) {
+        tuya_pm_log("sleep not allowed: motor running");
+        return FALSE;
+    }
+
 #if (configUSE_BLE_MODULE && configLOCK_BLE_CONTINUE_ADV_MODE)
     // 休眠前确认广播已经在跑；没跑就在这里(CPU 仍运行)拉起广播并推迟休眠。
     // 不能在即将 tal_cpu_allow_sleep() 的最后一步下发广播命令，否则命令链被截断，

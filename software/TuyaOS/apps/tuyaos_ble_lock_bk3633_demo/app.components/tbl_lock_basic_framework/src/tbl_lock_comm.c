@@ -585,10 +585,15 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
             // 设备就此永久无广播。广播兜底已在休眠决策阶段
             // (lp_mgr_sleep_allowed_check -> tbl_lock_ble_sleep_adv_prepare, CPU 仍在
             // 运行时)完成，只有确认广播已运行才允许休眠。
-            // 此处仅保留周期调度，若异常进入该分支，下一次唤醒会重新拉起广播。
+            //
+            // 也不能再 reset 一个 30s 的 specific adv 定时器：到期后
+            // ADV_ON_DEMAND_TIMEOUT 会在休眠中调用 tal_ble_advertising_start()，
+            // 广播已是 STARTED 会触发 stop->delete->create->start 重建，
+            // 既让设备几十秒维持在近 1mA(未真正深睡)，又是在休眠中下发 GAPM 命令。
+            // 休眠期间广播固定 500ms 由控制器自主运行，这里直接停掉该窗口。
             tysl_app_mgt_data.specific_adv_period_stu = 1;
-            tbl_lock_specific_adv_timeout_timer_reset(period);
-            next_adv_period = period;
+            tbl_lock_specific_adv_timeout_timer_stop();
+            next_adv_period = 0;
             tbl_lock_log_info("enter sleep, no adv cmd here (adv started:%d)",
                               tal_ble_advertising_is_started());
         break;
