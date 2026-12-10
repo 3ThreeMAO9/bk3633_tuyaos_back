@@ -192,6 +192,12 @@ BOOL_T tbl_lock_is_within_disturb_mode_timeslot(VOID_T)
 // 注意：周期重建分支不能提前 return。设备无广播时会长时间深度睡眠(实测整机 30uA)，
 // 应用可能很稀疏才被唤醒一次；如果周期重建后直接返回，下面的"未运行"计时永远
 // 不会推进，软复位兜底也就永远不会触发，表现为只能断电恢复。
+//
+// 重要：看门狗只允许在"唤醒(ADV_EXIT_SLEEP)"时执行，绝不能在"进休眠(ADV_ENTER_SLEEP)"
+// 时执行。进休眠紧接着就会 tal_cpu_allow_sleep()，此时 force_restart() 发出的
+// GAPM_STOP/DELETE 命令大概率还没被协议栈处理完，带着挂起的广播命令进入睡眠会让
+// 睡眠流程卡死(实测整机电流恒定在 ~2.3mA、按键无响应、只能断电)。唤醒路径里硬件
+// 看门狗已重新启动，且 CPU 处于运行态，做重建/复位都安全。
 #define TBL_LOCK_ADV_PERIODIC_REBUILD_SEC   (30)
 #define TBL_LOCK_ADV_RESET_TIMEOUT_SEC      (60)
 
@@ -299,10 +305,11 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
     };
 
 #if (configSUPORT_SLEEP_MODE && (configLOCK_BLE_CONTINUE_ADV_MODE != 0))
-    // 每个休眠/唤醒周期做一次广播健康检查（自愈看门狗）；
-    // 已发起强制重建时直接返回，由广播状态机自己完成 停止->删除->创建->启动 流程，
-    // 避免和下面的启动请求互相干扰。
-    if (adv_start_evt == ADV_ENTER_SLEEP || adv_start_evt == ADV_EXIT_SLEEP) {
+    // 只在唤醒(ADV_EXIT_SLEEP)时做广播健康检查（自愈看门狗）。
+    // 不能在进休眠(ADV_ENTER_SLEEP)时做：后面紧接 tal_cpu_allow_sleep()，
+    // force_restart() 的 GAPM 命令未处理完就进入睡眠会把睡眠流程卡死。
+    // 已发起强制重建时直接返回，由广播状态机自己完成 停止->删除->创建->启动 流程。
+    if (adv_start_evt == ADV_EXIT_SLEEP) {
         if (tbl_lock_adv_health_watchdog()) {
             return OPRT_OK;
         }
