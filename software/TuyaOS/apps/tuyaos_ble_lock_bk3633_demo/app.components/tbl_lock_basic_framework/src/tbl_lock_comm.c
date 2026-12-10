@@ -307,8 +307,9 @@ STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
 // 最后一步(紧接着 tal_cpu_allow_sleep())才下发广播命令：GAPM(delete/create/
 // set data/start)命令链会在挂起前被截断，协议栈与控制器状态错位，下次唤醒 create
 // 返回 0x9C(LL_ERR_COMMAND_DISALLOWED)，SDK 又不重试，表现为永久无广播。
-// 最多推迟 TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY 次，避免广播异常时永远不休眠。
-#define TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY   (3)
+// 最多推迟 TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY 次；仍拉不起来就软复位兜底。
+// 绝不能带着"无广播"进入休眠：那样设备会永久失联，只能重新上电。
+#define TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY   (4)
 
 STATIC UINT8_T s_sleep_adv_retry_cnt = 0;
 
@@ -346,15 +347,30 @@ BOOL_T tbl_lock_ble_sleep_adv_prepare(VOID_T)
 
     if (s_sleep_adv_retry_cnt < TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY) {
         s_sleep_adv_retry_cnt++;
-        tal_ble_advertising_start(&adv_param);
-        tbl_lock_log_info("sleep adv prepare: adv not running, start(%d/%d), delay sleep",
-                          s_sleep_adv_retry_cnt, TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY);
+        if (s_sleep_adv_retry_cnt == 1) {
+            // 正常路径：写入 500ms 休眠广播参数并启动
+            tal_ble_advertising_start(&adv_param);
+            tbl_lock_log_info("sleep adv prepare: adv not running, start(%d/%d), delay sleep",
+                              s_sleep_adv_retry_cnt, TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY);
+        } else {
+            // 仍未启动：协议栈很可能卡在 STARTING/STOPPING/DELETE 等中间态
+            // (唤醒/建链时 GAPM 命令链被截断导致状态机停住)。此时 start() 只会
+            // 置标志、不会推进状态机，必须强制重建 delete-all -> create -> set data
+            // -> start，才能把广播真正拉起来。force_restart 复用上面已写入的 500ms 参数。
+            tkl_ble_gap_adv_force_restart();
+            tbl_lock_log_info("sleep adv prepare: adv still not running, force rebuild(%d/%d), delay sleep",
+                              s_sleep_adv_retry_cnt, TBL_LOCK_SLEEP_ADV_PREPARE_MAX_RETRY);
+        }
         return FALSE;
     }
 
-    tbl_lock_log_info("sleep adv prepare: adv start failed, allow sleep");
+    // 多次尝试(含强制重建)仍无法拉起广播。若这里允许休眠，设备会带着"无广播"睡下去，
+    // 只能靠重新上电恢复。软复位作为最后兜底：控制器侧广播集可能与协议栈错位，
+    // 只有整机复位才能彻底清除。
+    tbl_lock_log_info("sleep adv prepare: adv can not start, system reset (last resort)");
     s_sleep_adv_retry_cnt = 0;
-    return TRUE;
+    tkl_system_reset();
+    return FALSE;
 }
 #endif
 
