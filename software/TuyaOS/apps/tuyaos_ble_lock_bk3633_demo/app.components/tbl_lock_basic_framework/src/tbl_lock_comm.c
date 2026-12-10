@@ -293,6 +293,13 @@ STATIC BOOL_T tbl_lock_adv_health_watchdog(VOID_T)
 // 不使用 1s 慢速广播(网关低占空比扫描容易扫不到)，也不使用 100ms 快广播(增加休眠功耗)。
 #define TBL_LOCK_SLEEP_ADV_INTERVAL_MS   (500)
 
+// 找网关 / 断开重连窗口统一使用 500ms 广播间隔，不再使用 100ms 快广播。
+// 100ms 广播整机电流约 200uA，且"DP 上报请求网关连接"与"网关反复连上又断开"
+// 会不断刷新这个窗口，现场表现为 200uA 长时间不回落、反复开锁也无法恢复。
+#define TBL_LOCK_GW_CONN_ADV_INTERVAL_MS     (500)
+// 断开后保留的重连窗口时长。原为 30s，网关快速连断时会被反复刷新，收敛到 5s。
+#define TBL_LOCK_DISCONNECT_RECONN_PERIOD_MS (5000)
+
 OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt, UINT32_T period)
 {
     STATIC lock_adv_evt_t next_adv_evt = ADV_EVENT_NULL;
@@ -331,6 +338,9 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
     switch (adv_start_evt) {
         case ADV_HOLD_GW_CONN_REQ:
             tuya_ble_adv_change_with_connecting_request();
+            // 找网关窗口用 500ms，不用 100ms(整机约 200uA，且会被反复刷新)
+            adv_param.adv_interval_min = TBL_LOCK_GW_CONN_ADV_INTERVAL_MS*8/5;
+            adv_param.adv_interval_max = TBL_LOCK_GW_CONN_ADV_INTERVAL_MS*8/5;
         case ADV_ON_DEMAND:
         case ADV_BINDING_START:
         case ADV_HOLD_DOORBELL_BEACON:
@@ -433,12 +443,16 @@ OPERATE_RET tbl_lock_ble_advertising_pending_start(lock_adv_evt_t adv_start_evt,
                 tal_ble_advertising_start(&adv_param);
             }
 
-            // after ble disconnect, still fast adv a period for reconnect quickly
+            // 断开后保留一小段重连窗口：间隔 500ms、窗口 5s。
+            // 原来用 100ms + 30s，网关反复连断会把整机电流长时间顶在 ~200uA。
             if (tysl_app_mgt_data.lock_stu.bits1.lock_binding_stu) {
+                adv_param.adv_interval_min = TBL_LOCK_GW_CONN_ADV_INTERVAL_MS*8/5;
+                adv_param.adv_interval_max = TBL_LOCK_GW_CONN_ADV_INTERVAL_MS*8/5;
                 tal_ble_advertising_start(&adv_param);
-                tbl_lock_specific_adv_timeout_timer_reset(period);
-                next_adv_period = period;
-                tbl_lock_log_info("ble disconnect, keep a period[%d] fast adv", period);
+                tbl_lock_specific_adv_timeout_timer_reset(TBL_LOCK_DISCONNECT_RECONN_PERIOD_MS);
+                next_adv_period = TBL_LOCK_DISCONNECT_RECONN_PERIOD_MS;
+                tbl_lock_log_info("ble disconnect, recon window[%d]ms, adv interval[%d]",
+                                  TBL_LOCK_DISCONNECT_RECONN_PERIOD_MS, adv_param.adv_interval_min);
             }
         break;
 
