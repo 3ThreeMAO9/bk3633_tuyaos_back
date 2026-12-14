@@ -241,8 +241,8 @@
 //
 // tbl_lock_nfc config
 //
-// #define configUSE_NFC_MODULE 1
-// #define NFC_BINDING_TIMEOUT_DURATION 30000
+#define configUSE_NFC_MODULE 1
+#define NFC_BINDING_TIMEOUT_DURATION 30000
 // end of tbl_lock_nfc config
 
 //
