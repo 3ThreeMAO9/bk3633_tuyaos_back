@@ -326,6 +326,26 @@ BOOL_T tbl_lock_ble_sleep_adv_prepare(VOID_T)
         return TRUE;
     }
 
+#if (configSUPPORT_REQUEST_BLE_GW_CONNECT)
+    // 进休眠前先把"请求网关连接"窗口正常收尾。
+    // ADV_ENTER_SLEEP 会停掉 specific adv 定时器，若此时该窗口还在计时，
+    // 它的超时事件永远不会到来，request_ble_gw_conn_stu 会永久保持 TRUE，
+    // 之后 DP 上报再调用 tbl_lock_hold_ble_gw_conn_request() 只会返回
+    // "already request ble gw conn"，再也无法请网关来连接。
+    if (tysl_app_mgt_data.request_ble_gw_conn_stu) {
+        tbl_lock_release_ble_gw_conn_request();
+        tbl_lock_log_info("sleep adv prepare: release gw conn request before sleep");
+    }
+#endif
+
+#if (SUPPORT_ADV_BEACON_LINKED_GW_DOORBELL_CALL)
+    // 门铃 beacon 同理，避免定时器被停后 request_doorbell_beacon_stu 卡死
+    if (tysl_app_mgt_data.request_doorbell_beacon_stu) {
+        tbl_lock_release_ble_gw_doorbell_beacon();
+        tbl_lock_log_info("sleep adv prepare: release doorbell beacon before sleep");
+    }
+#endif
+
     if (tal_ble_conn_num_get() != 0) {
         // 有连接时不需要也不允许再开广播，不打断连接
         s_sleep_adv_retry_cnt = 0;
