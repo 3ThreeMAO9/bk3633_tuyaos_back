@@ -10,7 +10,10 @@
 
 #include "tuya_smartlock_config.h"
 
-#if (configUSE_PWD_MODULE || configUSE_FP_MODULE || configUSE_NFC_MODULE || configUSE_BM_MODULE || DEV_ROLE_AS_FITTING || configUSE_PHONEKEY_MODULE)
+// 钥匙管理器是 DP 解析(添加/删除/冻结/查询钥匙)的核心依赖，不能被"某个钥匙模块
+// 是否开启"整体裁掉：即使 PWD/FP/NFC/BM/PHONEKEY 全关，dp_parse 仍然会链接
+// tbl_lock_config_ekeys_stu 等函数。各模块相关的分支在函数内部已单独
+// 用 configUSE_xxx_MODULE 保护，这里保持无条件编译。
 #include "tbl_lock_ekeys_mgr.h"
 #include "tbl_lock_ekeys_locking_mgr.h"
 #include "tbl_lock_include.h"
@@ -1746,6 +1749,4 @@ ENUM_CFG_EKEYS_RET tbl_lock_ekeys_pull_temporary_pwd_from_cloud_handler(temporar
 }
 
 #endif
-
-#endif // (configUSE_PWD_MODULE || configUSE_FP_MODULE || configUSE_NFC_MODULE || configUSE_BM_MODULE || configUSE_PHONEKEY_MODULE)
 
