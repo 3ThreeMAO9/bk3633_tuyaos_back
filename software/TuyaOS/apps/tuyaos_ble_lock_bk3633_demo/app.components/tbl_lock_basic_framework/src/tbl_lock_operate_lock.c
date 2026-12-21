@@ -283,12 +283,13 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 #define MANUAL_ANGLE_START_DELTA        (15)    //!< 单拍位移超过该值判为开始手动操作(度)
 #define MANUAL_ANGLE_STOP_DELTA         (4)     //!< 单拍位移小于该值视为静止(度)
 #define MANUAL_ANGLE_STOP_CNT           (4)     //!< 连续静止拍数达到该值判定动作结束
-#define MANUAL_ANGLE_SETTLE_TRAVEL      (240)   //!< 累计行程达到该值才认可一次开关锁(约2/3圈)
+#define MANUAL_ANGLE_SETTLE_TRAVEL      (120)   //!< 峰值行程达到该值才认可一次开关锁
 #define MANUAL_ANGLE_MAX_TRAVEL         (900)   //!< 行程上限，防止异常时一直累积
 #define MANUAL_ANGLE_COOLDOWN_CNT       (20)    //!< 结算后的冷却拍数(20*50ms=1s)
 
 STATIC BOOL_T  s_manual_active   = FALSE;
 STATIC INT32_T s_manual_travel   = 0;
+STATIC INT32_T s_manual_peak     = 0;   //!< 本次动作的最大行程(带符号)，旋钮回弹/回位后用峰值判断
 STATIC INT32_T s_manual_last_angle = 0;
 STATIC UINT8_T s_manual_stop_cnt = 0;
 STATIC UINT8_T s_manual_cooldown = 0;
@@ -351,6 +352,7 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         // 避免电机停下的瞬间被当成一次手动开关锁
         s_manual_active    = FALSE;
         s_manual_travel    = 0;
+        s_manual_peak      = 0;
         s_manual_stop_cnt  = 0;
         s_manual_last_angle = angle_cal;
         s_manual_cooldown  = MANUAL_ANGLE_COOLDOWN_CNT;
@@ -400,6 +402,7 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                 // 有位移即认为开始手动操作，切换为快采样去解算方向/行程
                 s_manual_active = TRUE;
                 s_manual_travel = 0;
+                s_manual_peak   = 0;
                 s_manual_stop_cnt = 0;
                 tbl_lock_log_info("manual start, angle[%d] delta[%d]", angle_cal, manual_delta);
 #if (configSUPORT_SLEEP_MODE)
@@ -420,6 +423,11 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_RUN_PERIOD_MS);
 
         s_manual_travel += manual_delta;
+        // 记录峰值：旋钮常常会回弹/回位，结束时净行程可能接近0，必须按峰值方向判断
+        if (((s_manual_travel < 0) ? -s_manual_travel : s_manual_travel) >
+            ((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak)) {
+            s_manual_peak = s_manual_travel;
+        }
         if ((manual_delta < MANUAL_ANGLE_STOP_DELTA) && (manual_delta > -MANUAL_ANGLE_STOP_DELTA)) {
             if (s_manual_stop_cnt < 0xFF) {
                 s_manual_stop_cnt++;
@@ -428,15 +436,19 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
             s_manual_stop_cnt = 0;
         }
 
-        if ((s_manual_stop_cnt < MANUAL_ANGLE_STOP_CNT) && (abs(s_manual_travel) < MANUAL_ANGLE_MAX_TRAVEL)) {
-            tbl_lock_log_info("manual turning, travel[%d] delta[%d]", s_manual_travel, manual_delta);
+        if ((s_manual_stop_cnt < MANUAL_ANGLE_STOP_CNT) &&
+            (((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak) < MANUAL_ANGLE_MAX_TRAVEL)) {
+            tbl_lock_log_info("manual turning, travel[%d] peak[%d] delta[%d]", s_manual_travel, s_manual_peak, manual_delta);
             return;
         }
 
         // 结算：停下来或行程越界
-        INT32_T travel = s_manual_travel;
+        // 用峰值(带符号)而不是净行程：旋钮转到位后常常会回弹/回位，净行程可能接近0，
+        // 现场表现就是"明明转到位了却报 travel too small"。
+        INT32_T travel = s_manual_peak;
         s_manual_active = FALSE;
         s_manual_travel = 0;
+        s_manual_peak   = 0;
         s_manual_stop_cnt = 0;
         s_manual_cooldown = MANUAL_ANGLE_COOLDOWN_CNT;
 
