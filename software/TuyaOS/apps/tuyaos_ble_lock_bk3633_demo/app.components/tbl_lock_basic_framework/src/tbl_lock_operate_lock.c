@@ -263,20 +263,97 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 		return OPRT_OK;
 }
 #define CERRENT_SET 60//堵转电流
+// 开关锁到位判定参数
+// 原实现用一个固定角度窗口判断到位(开锁90度/关锁720度)，和实际行程无关：
+// 行程短的锁(或未标定、angle_open/angle_close 还是0或-1)在电机刚起步时就
+// 落在窗口内，直接判定到位并立刻制动，表现就是短距离开关锁时好时坏。
+#define MOTOR_ANGLE_REACH_MIN_TOL       (20)    //!< 最小容差(度)
+#define MOTOR_ANGLE_REACH_MAX_TOL       (90)    //!< 最大容差(度)
+#define MOTOR_ANGLE_REACH_TOL_DIV       (8)     //!< 容差 = 标定行程 / 8
+#define MOTOR_ANGLE_REACH_MIN_TRAVEL    (30)    //!< 至少走过的角度，避免起步即判到位
+#define MOTOR_ANGLE_REACH_MIN_TARGET    (60)    //!< 标定行程小于该值视为未标定(0/-1等占位值)
+// 标定判据：本机是 4:1 传动(门外 90° = 传感器 1 圈 360°)，原来的 1080° 永远打不到，
+// 会导致标定必然失败、angle_open/angle_close 一直是占位值。按实际行程取 240°(2/3 圈)。
+#define MOTOR_CAL_MIN_TRAVEL            (240)
+#define MOTOR_CAL_NEAR_TRAVEL           (150)   //!< 标定时"已接近开锁位置"的容差
+
+// 手动开关锁检测参数（门外 90° = 传感器 1 圈 360°）
+#define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期
+#define MANUAL_ANGLE_RUN_PERIOD_MS      (50)    //!< 检测到动作后的采样周期
+#define MANUAL_ANGLE_START_DELTA        (15)    //!< 单拍位移超过该值判为开始手动操作(度)
+#define MANUAL_ANGLE_STOP_DELTA         (4)     //!< 单拍位移小于该值视为静止(度)
+#define MANUAL_ANGLE_STOP_CNT           (4)     //!< 连续静止拍数达到该值判定动作结束
+#define MANUAL_ANGLE_SETTLE_TRAVEL      (240)   //!< 累计行程达到该值才认可一次开关锁(约2/3圈)
+#define MANUAL_ANGLE_MAX_TRAVEL         (900)   //!< 行程上限，防止异常时一直累积
+#define MANUAL_ANGLE_COOLDOWN_CNT       (20)    //!< 结算后的冷却拍数(20*50ms=1s)
+
+STATIC BOOL_T  s_manual_active   = FALSE;
+STATIC INT32_T s_manual_travel   = 0;
+STATIC INT32_T s_manual_last_angle = 0;
+STATIC UINT8_T s_manual_stop_cnt = 0;
+STATIC UINT8_T s_manual_cooldown = 0;
 uint8_t cal_motor_step = 0;
 static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
 extern int32_t get_ang_vel_flit(void);
 extern void angle_reset_continuous(void);
+
+// 容差随标定行程缩放，并限制在 [MIN_TOL, MAX_TOL] 区间内
+STATIC INT32_T motor_angle_reach_tol(INT16_T target)
+{
+    INT32_T tol = ((target < 0) ? -(INT32_T)target : (INT32_T)target) / MOTOR_ANGLE_REACH_TOL_DIV;
+
+    if (tol < MOTOR_ANGLE_REACH_MIN_TOL) {
+        tol = MOTOR_ANGLE_REACH_MIN_TOL;
+    }
+    if (tol > MOTOR_ANGLE_REACH_MAX_TOL) {
+        tol = MOTOR_ANGLE_REACH_MAX_TOL;
+    }
+
+    return tol;
+}
+
+// 判定是否已到达目标角度：
+// 1) 目标无效(0 表示未标定)时不做角度判定，交给时长/堵转兜底；
+// 2) 必须沿驱动方向走到目标附近(有符号比较)，反方向/回弹不算到位；
+// 3) 必须先走过最小行程，避免短行程时第一个采样点就被判到位。
+STATIC BOOL_T motor_angle_reached(INT32_T angle_cal, INT16_T target)
+{
+    INT32_T tol = 0;
+    INT32_T travel = 0;
+
+    travel = ((target < 0) ? -(INT32_T)target : (INT32_T)target);
+    // 0 / -1 等占位值、以及行程小于噪声量级的，不做角度判定，交给时长/堵转兜底
+    if (travel < MOTOR_ANGLE_REACH_MIN_TARGET) {
+        return FALSE;
+    }
+
+    if (abs(angle_cal) < MOTOR_ANGLE_REACH_MIN_TRAVEL) {
+        return FALSE;
+    }
+
+    tol = motor_angle_reach_tol(target);
+    if (target > 0) {
+        return (angle_cal >= ((INT32_T)target - tol));
+    }
+
+    return (angle_cal <= ((INT32_T)target + tol));
+}
+
 STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
 {
     if(cal_motor_step != 0)return;
-    static uint8_t cnt = 0;
     static uint8_t lock_state = 0;
     static uint8_t lock_state_last = 0;
-    static uint8_t start_flag = false;
     if(tdl_motor_ops.get_speed())
     {
+        // 电机动作期间不做手动检测，同时把手动状态复位，
+        // 避免电机停下的瞬间被当成一次手动开关锁
+        s_manual_active    = FALSE;
+        s_manual_travel    = 0;
+        s_manual_stop_cnt  = 0;
+        s_manual_last_angle = angle_cal;
+        s_manual_cooldown  = MANUAL_ANGLE_COOLDOWN_CNT;
         
         if(current > CERRENT_SET)
         {
@@ -290,82 +367,113 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         }
         else 
         {
-            tbl_lock_log_info("angle_cal[%d]angle_open[%d]angle_close[%d]----------------------------------",angle_cal,moto_drv_paras.angle_open,moto_drv_paras.angle_close);
-            if(tysl_app_mgt_data.lock_stu.bits1.open_lock_process == TRUE && abs(angle_cal - moto_drv_paras.angle_open) < 90)
+            BOOL_T reached = FALSE;
+
+            if(tysl_app_mgt_data.lock_stu.bits1.open_lock_process == TRUE) {
+                reached = motor_angle_reached(angle_cal, moto_drv_paras.angle_open);
+            } else if(tysl_app_mgt_data.lock_stu.bits1.close_lock_process == TRUE) {
+                reached = motor_angle_reached(angle_cal, moto_drv_paras.angle_close);
+            }
+
+            tbl_lock_log_info("angle_cal[%d]angle_open[%d]angle_close[%d]reached[%d]----------------------------------",angle_cal,moto_drv_paras.angle_open,moto_drv_paras.angle_close,reached);
+            if(reached == FALSE)return;
+
+            if(tysl_app_mgt_data.lock_stu.bits1.open_lock_process == TRUE)
                     lock_state_last = lock_state = 1;
-                else if(tysl_app_mgt_data.lock_stu.bits1.close_lock_process == TRUE && abs(angle_cal - moto_drv_paras.angle_close) < 720)
+                else
                     lock_state_last = lock_state = 2;
-                else return;
                 tbl_lock_angle_out_protect_immediately();
                 angle_reset_continuous();
         }
     }else{
-        tbl_lock_log_info("++++++++angle_cal[%d]",angle_cal);
-        tbl_lock_log_info("+get_ang_vel_flit[%d][%d]",get_ang_vel_flit(),start_flag);
-        if(abs(get_ang_vel_flit()) > 20 && start_flag == false)
-        {
-            //tdl_voice_ops.playback_sound(SOUND_KEY_PRESS, 0); 
-            start_flag = true;
-            cnt = 0;
-            angle_reset_continuous(); 
-        }else{
-            motor_rotate_measure_mag_angle_timer_reset(1000);
-            //angle_reset_continuous(); 
-        }
-            
-        if(start_flag == false)return;
-        motor_rotate_measure_mag_angle_timer_reset(50);
-        cnt++;
-        if((cnt >= 70 && abs(get_ang_vel_flit()) < 20) ||(cnt >= 200))
-        {
-            cnt = 0;
-            start_flag = false;
-            tbl_lock_log_info("angle_cal[%d]angle_open[%d]angle_close[%d]----------------------------------",angle_cal,moto_drv_paras.angle_open,moto_drv_paras.angle_close);
-            if(moto_drv_paras.angle_open < 0 && angle_cal < -240)
-            {
-                lock_state = 1;
-                tbl_lock_log_info("++++++++++++++++++++++++++++++++++++++++++++++++++++++++angle_open[%d]",angle_cal);
-            }
-            if(moto_drv_paras.angle_open > 0 && angle_cal > 360)
-            {
-                lock_state = 1;
-                //tdl_voice_ops.playback_sound(SOUND_OPEN_LOCK_SUCCESS, 1); 
-                tbl_lock_log_info("++++++++++++++++++++++++++++++++++++++++++++++++++++++++angle_open[%d]",angle_cal);
-            }
-            if(moto_drv_paras.angle_close < 0 && angle_cal < -240)
-            {
-                lock_state = 2;
-                //tdl_voice_ops.playback_sound(SOUND_CLOSE_LOCK_SUCCESS, 1); 
-                tbl_lock_log_info("++++++++++++++++++++++++++++++++++++++++++++++++++++++++angle_close[%d]",angle_cal);
-            }
-            if(moto_drv_paras.angle_close > 0 && angle_cal > 360)
-            {
-                lock_state = 2;
-                //tdl_voice_ops.playback_sound(SOUND_CLOSE_LOCK_SUCCESS, 1); 
-                tbl_lock_log_info("++++++++++++++++++++++++++++++++++++++++++++++++++++++++angle_close[%d]",angle_cal);
-            }
-           angle_reset_continuous(); 
-           if(lock_state != lock_state_last)
-           {
-                if(lock_state == 1)
-                //tdl_voice_ops.playback_sound(SOUND_OPEN_LOCK_SUCCESS, 1); 
-                {
-                    interactive_user_auth_success(NULL,NULL);
-                    tbl_lock_record_push_auth_record(0xFF, AUTHENTICATION_TYPE_INSIDE_HANDLE, 0);
+        // ---- 手动开关锁检测 ----
+        // 机械结构：门外 90° = 角度传感器 1 圈(360°)。手动拧门内旋钮必须靠"位移"判断，
+        // 不能用原来的"角速度>20 起转 + 静止3.5s结算"，那个阈值实际是400°/s，手动拧根本
+        // 达不到；而且空闲时1s才采一次，1圈的真实行程会被采样混叠/跳变保护直接丢掉。
+        INT32_T manual_delta = angle_cal - s_manual_last_angle;
+        s_manual_last_angle = angle_cal;
+
+        if (s_manual_active == FALSE) {
+            if (s_manual_cooldown > 0) {
+                s_manual_cooldown--;
+            } else if ((manual_delta >= MANUAL_ANGLE_START_DELTA) || (manual_delta <= -MANUAL_ANGLE_START_DELTA)) {
+                // 有位移即认为开始手动操作，切换为快采样去解算方向/行程
+                s_manual_active = TRUE;
+                s_manual_travel = 0;
+                s_manual_stop_cnt = 0;
+                tbl_lock_log_info("manual start, angle[%d] delta[%d]", angle_cal, manual_delta);
+#if (configSUPORT_SLEEP_MODE)
+                // 休眠中检测到手动转动，立刻彻底唤醒(恢复外设/广播/看门狗)
+                if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
+                    dev_lp_mgr_ops.wakeup_handler(TRUE);
                 }
-                else 
-                {
-                    //tdl_voice_ops.playback_sound(SOUND_CLOSE_LOCK_SUCCESS, 1);
-                    interactive_close_lock_success();
-                    tbl_lock_record_push_closelock_record(CLOSE_LOCK_TYPE_MANUAL_LOCK, 0xFF);
-                }
-                    
-                lock_state_last = lock_state;    
-           }
+#endif
+            }
+
+            if (s_manual_active == FALSE) {
+                // 空闲：慢速轮询，既能在休眠唤醒窗口(500ms广播/60sRTC)里发现转动，又不会长期占用CPU
+                motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
+                return;
+            }
         }
-        
-        //分两段，中间虚位，为开关锁
-        //状态变化才提示
+
+        motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_RUN_PERIOD_MS);
+
+        s_manual_travel += manual_delta;
+        if ((manual_delta < MANUAL_ANGLE_STOP_DELTA) && (manual_delta > -MANUAL_ANGLE_STOP_DELTA)) {
+            if (s_manual_stop_cnt < 0xFF) {
+                s_manual_stop_cnt++;
+            }
+        } else {
+            s_manual_stop_cnt = 0;
+        }
+
+        if ((s_manual_stop_cnt < MANUAL_ANGLE_STOP_CNT) && (abs(s_manual_travel) < MANUAL_ANGLE_MAX_TRAVEL)) {
+            tbl_lock_log_info("manual turning, travel[%d] delta[%d]", s_manual_travel, manual_delta);
+            return;
+        }
+
+        // 结算：停下来或行程越界
+        INT32_T travel = s_manual_travel;
+        s_manual_active = FALSE;
+        s_manual_travel = 0;
+        s_manual_stop_cnt = 0;
+        s_manual_cooldown = MANUAL_ANGLE_COOLDOWN_CNT;
+
+        tbl_lock_log_info("manual settle, travel[%d] open[%d] close[%d]", travel, moto_drv_paras.angle_open, moto_drv_paras.angle_close);
+        if ((travel < MANUAL_ANGLE_SETTLE_TRAVEL) && (travel > -MANUAL_ANGLE_SETTLE_TRAVEL)) {
+            // 行程太小(回弹/磕碰/噪声)，不作为一次开关锁
+            tbl_lock_log_info("manual ignore, travel too small");
+            return;
+        }
+
+        if ((moto_drv_paras.angle_open != 0) && (moto_drv_paras.angle_close != 0)) {
+            // 已标定：与开锁行程同向即为开锁，否则关锁
+            if ((travel > 0) == (moto_drv_paras.angle_open > 0)) {
+                lock_state = 1;
+            } else {
+                lock_state = 2;
+            }
+        } else {
+            // 未标定：按正向=开锁、反向=关锁
+            lock_state = (travel > 0) ? 1 : 2;
+        }
+
+        if(lock_state != lock_state_last)
+        {
+            if(lock_state == 1)
+            {
+                interactive_user_auth_success(NULL,NULL);
+                tbl_lock_record_push_auth_record(0xFF, AUTHENTICATION_TYPE_INSIDE_HANDLE, 0);
+            }
+            else
+            {
+                interactive_close_lock_success();
+                tbl_lock_record_push_closelock_record(CLOSE_LOCK_TYPE_MANUAL_LOCK, 0xFF);
+            }
+
+            lock_state_last = lock_state;
+        }
     }
 }
 STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
@@ -379,7 +487,7 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
             if(current >= CERRENT_SET){
                 tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
                 tbl_lock_log_info("angle_cal[%d]----------------------------------",angle_cal);
-                if(abs(angle_cal) <= 1080){
+                if(abs(angle_cal) <= MOTOR_CAL_MIN_TRAVEL){
                     //增加超三次重试
                     cal_motor_retry++;
                     if(cal_motor_retry>=3){
@@ -402,7 +510,7 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
             if(current >= CERRENT_SET)
             {
                 tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
-                if(abs(angle_cal)  <= 1080){
+                if(abs(angle_cal)  <= MOTOR_CAL_MIN_TRAVEL){
                     cal_motor_step = 0;
                     tbl_lock_log_info("fail2----------------------------------");
                     interactive_binding_failed();
@@ -421,7 +529,7 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
             if(current >= CERRENT_SET)
             {
                 tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
-                if(abs(angle_cal)  <= 1080){
+                if(abs(angle_cal)  <= MOTOR_CAL_MIN_TRAVEL){
                     tbl_lock_log_info("fail3----------------------------------");
                     cal_motor_step = 0;
                     interactive_binding_failed();
@@ -446,7 +554,7 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
                 tbl_lock_log_info("succ4----------------------------------");
                 cal_motor_step = 0;
                 interactive_binding_success();
-            }else if(current >= CERRENT_SET && abs(angle_cal - moto_drv_paras.angle_open) < 720)
+            }else if(current >= CERRENT_SET && abs(angle_cal - moto_drv_paras.angle_open) < MOTOR_CAL_NEAR_TRAVEL)
             {
                 moto_drv_paras.angle_open = angle_cal;
                 tbl_lock_angle_out_protect_immediately();

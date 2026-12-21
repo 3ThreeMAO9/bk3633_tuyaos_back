@@ -28,11 +28,11 @@
 //============================================================================//
 //==                          GetAtan2                                      ==//
 //============================================================================//
-//==º¯ÊıËµÃ÷: ·´ÕıÇĞ¼ÆËãÊäÈëµÄSINºÍCOSĞÅºÅADCÖµ¶ÔÓ¦µÄ½Ç¶È                   ==//
-//==Èë¿Ú²ÎÊı: y_in               ÊäÈëµÄCOSĞÅºÅ                              ==//
-//==          x_in               ÊäÈëµÄSINĞÅºÅ                              ==//
-//==          ÊäÈëADCµÄ²ÉÑùÖµĞèÒªÊÇ²î·ÖºóĞÅºÅ£¬ÖĞÖµÎª0£¬ÓĞÕıÓĞ¸º            ==//
-//==·µ»ØÖµ:   Êä³öµÄ½Ç¶ÈÂë×Ö-8192~8192                                      ==//
+//==å‡½æ•°è¯´æ˜: åæ­£åˆ‡è®¡ç®—è¾“å…¥çš„SINå’ŒCOSä¿¡å·ADCå€¼å¯¹åº”çš„è§’åº¦                   ==//
+//==å…¥å£å‚æ•°: y_in               è¾“å…¥çš„COSä¿¡å·                              ==//
+//==          x_in               è¾“å…¥çš„SINä¿¡å·                              ==//
+//==          è¾“å…¥ADCçš„é‡‡æ ·å€¼éœ€è¦æ˜¯å·®åˆ†åä¿¡å·ï¼Œä¸­å€¼ä¸º0ï¼Œæœ‰æ­£æœ‰è´Ÿ            ==//
+//==è¿”å›å€¼:   è¾“å‡ºçš„è§’åº¦ç å­—-8192~8192                                      ==//
 //============================================================================//
 int32_t GetAtan2(int16_t y_in, int16_t x_in)
 {
@@ -308,11 +308,11 @@ int32_t GetAtan2(int16_t y_in, int16_t x_in)
 //============================================================================//
 //==                          TMR3081_CalcAngle                             ==//
 //============================================================================//
-//==º¯ÊıËµÃ÷: ·´ÕıÇĞ¼ÆËãTMR3081ÊäÈëµÄSINºÍCOSĞÅºÅ¶ÔÓ¦µÄ½Ç¶È                 ==//
-//==Èë¿Ú²ÎÊı: y_in               ÊäÈëµÄCOSĞÅºÅ                              ==//
-//==          x_in               ÊäÈëµÄSINĞÅºÅ                              ==//
-//==          ÊäÈëADCµÄ²ÉÑùÖµĞèÒªÊÇ²î·ÖºóĞÅºÅ£¬ÖĞÖµÎª0£¬ÓĞÕıÓĞ¸º            ==//
-//==·µ»ØÖµ:   Êä³öµÄ14Î»½Ç¶ÈÂë×Ö0~16384                                     ==//
+//==å‡½æ•°è¯´æ˜: åæ­£åˆ‡è®¡ç®—TMR3081è¾“å…¥çš„SINå’ŒCOSä¿¡å·å¯¹åº”çš„è§’åº¦                 ==//
+//==å…¥å£å‚æ•°: y_in               è¾“å…¥çš„COSä¿¡å·                              ==//
+//==          x_in               è¾“å…¥çš„SINä¿¡å·                              ==//
+//==          è¾“å…¥ADCçš„é‡‡æ ·å€¼éœ€è¦æ˜¯å·®åˆ†åä¿¡å·ï¼Œä¸­å€¼ä¸º0ï¼Œæœ‰æ­£æœ‰è´Ÿ            ==//
+//==è¿”å›å€¼:   è¾“å‡ºçš„14ä½è§’åº¦ç å­—0~16384                                     ==//
 //============================================================================//
 int32_t TMR3081_CalcAngle(int16_t y, int16_t x)
 {
@@ -323,29 +323,29 @@ int32_t TMR3081_CalcAngle(int16_t y, int16_t x)
 	return angel_out;
 }
 
-//====================ÅäÖÃ²ÎÊı====================
-#define TICK_MS             30U                 //¶¨Ê±Æ÷ÖÜÆÚms
+//====================é…ç½®å‚æ•°====================
+#define TICK_MS             30U                 //å®šæ—¶å™¨å‘¨æœŸms
 #define ADC_RAW_MAX         16384U
 #define ANGLE_DEG_FULL      360L
 #define ADC_CHANNEL_NUM     4U
 
 #define Q14_SCALE           1L//16384L
-#define Q14_HALF_ANGLE      (180L * Q14_SCALE)  //180¡ã Q14
-#define Q14_FULL_ANGLE      (ANGLE_DEG_FULL * Q14_SCALE) //360¡ã Q14
+#define Q14_HALF_ANGLE      (180L * Q14_SCALE)  //180Â° Q14
+#define Q14_FULL_ANGLE      (ANGLE_DEG_FULL * Q14_SCALE) //360Â° Q14
 
-//»¬¶¯ÂË²¨´°¿Ú´óĞ¡£¬Ô½´óÔ½Æ½»¬£¬ÖÍºóÔ½´ó
+//æ»‘åŠ¨æ»¤æ³¢çª—å£å¤§å°ï¼Œè¶Šå¤§è¶Šå¹³æ»‘ï¼Œæ»åè¶Šå¤§
 #define ADC_WIN_SIZE        4U
 #define ANG_WIN_SIZE        3U
 
-//Òì³£Ìø±äãĞÖµ Q14£¬³¬¹ı¸ÃÔöÁ¿ÅĞ¶¨Ã«´Ì¶ªÆú
+//å¼‚å¸¸è·³å˜é˜ˆå€¼ Q14ï¼Œè¶…è¿‡è¯¥å¢é‡åˆ¤å®šæ¯›åˆºä¸¢å¼ƒ
 #define ABNORMAL_DELTA_Q14  (200L * Q14_SCALE)
 
-//½ÇËÙ¶È£ºdelta(½Ç¶ÈQ14) * 1000 / TICK_MS  ¡ú ¡ã/s Q14
+//è§’é€Ÿåº¦ï¼šdelta(è§’åº¦Q14) * 1000 / TICK_MS  â†’ Â°/s Q14
 #define ANG_VEL_MUL         1000L
 //================================================
 
 /**
- * @brief ¶¨µã»¬¶¯Æ½¾ù½á¹¹Ìå
+ * @brief å®šç‚¹æ»‘åŠ¨å¹³å‡ç»“æ„ä½“
  */
 typedef struct
 {
@@ -356,7 +356,7 @@ typedef struct
 }SlideAvg_t;
 
 /**
- * @brief ½Ç¶ÈÄ£¿é¾ä±ú£¬È«²¿¶¨µãQ14
+ * @brief è§’åº¦æ¨¡å—å¥æŸ„ï¼Œå…¨éƒ¨å®šç‚¹Q14
  */
 typedef struct
 {
@@ -364,16 +364,17 @@ typedef struct
     INT32_T adc_raw[ADC_CHANNEL_NUM];
     SlideAvg_t adc_slide[ADC_CHANNEL_NUM];
 
-    int32_t angle_mod_q14;         //µ¥È¦½Ç¶È Q14 [0 ~ 360*Q14_SCALE)
-    int32_t angle_cont_q14;        //½â¾íÈÆÁ¬Ğø½Ç¶È Q14£¬Ö§³Ö¶àÈ¦Õı¸º
-    int32_t angle_cont_prev_q14;   //ÉÏÒ»ÅÄÁ¬Ğø½Ç¶È Q14
+    int32_t angle_mod_q14;         //å•åœˆè§’åº¦ Q14 [0 ~ 360*Q14_SCALE)
+    int32_t angle_cont_q14;        //è§£å·ç»•è¿ç»­è§’åº¦ Q14ï¼Œæ”¯æŒå¤šåœˆæ­£è´Ÿ
+    int32_t angle_cont_prev_q14;   //ä¸Šä¸€æ‹è¿ç»­è§’åº¦ Q14
 
-    SlideAvg_t ang_slide;          //½Ç¶È»¬¶¯ÂË²¨
-    int32_t angle_filt_q14;        //ÂË²¨ºóÁ¬Ğø½Ç¶È Q14
+    SlideAvg_t ang_slide;          //è§’åº¦æ»‘åŠ¨æ»¤æ³¢
+    int32_t angle_filt_q14;        //æ»¤æ³¢åè¿ç»­è§’åº¦ Q14
+    int32_t angle_filt_last_q14;   //ä¸Šä¸€æ‹æ»¤æ³¢åè¿ç»­è§’åº¦ï¼Œç”¨äºè®¡ç®—è§’é€Ÿåº¦(å¿…é¡»éšresetä¸€èµ·æ¸…é›¶)
 
-    int32_t ang_vel_raw_q14;       //Ô­Ê¼½ÇËÙ¶È Q14 ¡ã/s
-    int32_t ang_vel_filt_q14;      //ÂË²¨ºó½ÇËÙ¶È Q14 ¡ã/s
-    SlideAvg_t vel_slide;          //½ÇËÙ¶È»¬¶¯ÂË²¨
+    int32_t ang_vel_raw_q14;       //åŸå§‹è§’é€Ÿåº¦ Q14 Â°/s
+    int32_t ang_vel_filt_q14;      //æ»¤æ³¢åè§’é€Ÿåº¦ Q14 Â°/s
+    SlideAvg_t vel_slide;          //è§’é€Ÿåº¦æ»‘åŠ¨æ»¤æ³¢
 
     int32_t current;
     int32_t current_filt;
@@ -385,7 +386,7 @@ typedef struct
 static AngleHandle_t g_angle_handle;
 
 /**
- * @brief »¬¶¯Æ½¾ù³õÊ¼»¯
+ * @brief æ»‘åŠ¨å¹³å‡åˆå§‹åŒ–
  */
 static void slide_avg_init(SlideAvg_t *s)
 {
@@ -393,11 +394,11 @@ static void slide_avg_init(SlideAvg_t *s)
 }
 
 /**
- * @brief »¬¶¯Æ½¾ùÊäÈëĞÂÑù±¾£¬·µ»ØÂË²¨Êä³ö
- * @param s ¾ä±ú
- * @param in ĞÂÊäÈë¶¨µãÖµ
- * @param win_size ´°¿Ú³¤¶È
- * @return »¬¶¯Æ½¾ù½á¹û
+ * @brief æ»‘åŠ¨å¹³å‡è¾“å…¥æ–°æ ·æœ¬ï¼Œè¿”å›æ»¤æ³¢è¾“å‡º
+ * @param s å¥æŸ„
+ * @param in æ–°è¾“å…¥å®šç‚¹å€¼
+ * @param win_size çª—å£é•¿åº¦
+ * @return æ»‘åŠ¨å¹³å‡ç»“æœ
  */
 static int32_t slide_avg_update(SlideAvg_t *s, int32_t in, uint8_t win_size)
 {
@@ -405,9 +406,9 @@ static int32_t slide_avg_update(SlideAvg_t *s, int32_t in, uint8_t win_size)
     {
         return in;
     }
-    //¼õÈ¥¾ÉÑù±¾
+    //å‡å»æ—§æ ·æœ¬
     s->sum -= s->buf[s->idx];
-    //Ğ´ÈëĞÂÑù±¾
+    //å†™å…¥æ–°æ ·æœ¬
     s->buf[s->idx] = in;
     s->sum += in;
 
@@ -424,8 +425,8 @@ static int32_t slide_avg_update(SlideAvg_t *s, int32_t in, uint8_t win_size)
 }
 
 /**
- * @brief ¶¨µãÈ¡Ä££ºÊäÈëQ14Á¬Ğø½Ç¶È£¬Êä³öµ¥È¦ 0 ~ Q14_FULL_ANGLE
- * Ìæ´úfmod£¬´¿ÕûÊı£¬ÎŞmath¿â
+ * @brief å®šç‚¹å–æ¨¡ï¼šè¾“å…¥Q14è¿ç»­è§’åº¦ï¼Œè¾“å‡ºå•åœˆ 0 ~ Q14_FULL_ANGLE
+ * æ›¿ä»£fmodï¼Œçº¯æ•´æ•°ï¼Œæ— mathåº“
  */
 static int32_t angle_mod_360_q14(int32_t x_q14)
 {
@@ -442,8 +443,8 @@ static int32_t angle_mod_360_q14(int32_t x_q14)
 }
 
 /**
- * @brief ADCÔ­Ê¼Öµ(0?16384)×ªµ¥È¦½Ç¶ÈQ14(0~360¡ã)
- * formula£ºangle_q14 = adc_raw * 360 * Q14_SCALE / 16384
+ * @brief ADCåŸå§‹å€¼(0?16384)è½¬å•åœˆè§’åº¦Q14(0~360Â°)
+ * formulaï¼šangle_q14 = adc_raw * 360 * Q14_SCALE / 16384
  */
 static int32_t adc_to_mod_q14(INT32_T adc_raw)
 {
@@ -458,14 +459,14 @@ static int32_t adc_to_mod_q14(INT32_T adc_raw)
 }
 
 /**
- * @brief ½Ç¶È½â¾íÈÆ£¬È«²¿¶¨µãQ14
+ * @brief è§’åº¦è§£å·ç»•ï¼Œå…¨éƒ¨å®šç‚¹Q14
  */
 static void angle_unwrap_process_q14(AngleHandle_t *h, int32_t mod_angle_q14)
 {
     int32_t prev_mod_q14 = angle_mod_360_q14(h->angle_cont_prev_q14);
     int32_t delta_q14 = mod_angle_q14 - prev_mod_q14;
 
-    //¿çÈ¦ÅĞ¶Ï£¬ãĞÖµ ¡À180¡ã Q14
+    //è·¨åœˆåˆ¤æ–­ï¼Œé˜ˆå€¼ Â±180Â° Q14
     if(delta_q14 >= Q14_HALF_ANGLE)
     {
         delta_q14 -= Q14_FULL_ANGLE;
@@ -475,7 +476,7 @@ static void angle_unwrap_process_q14(AngleHandle_t *h, int32_t mod_angle_q14)
         delta_q14 += Q14_FULL_ANGLE;
     }
 
-    //Òì³£Ìø±ä±£»¤
+    //å¼‚å¸¸è·³å˜ä¿æŠ¤
     if((delta_q14 > ABNORMAL_DELTA_Q14) || (delta_q14 < -ABNORMAL_DELTA_Q14))
     {
         delta_q14 = 0;
@@ -485,7 +486,7 @@ static void angle_unwrap_process_q14(AngleHandle_t *h, int32_t mod_angle_q14)
 }
 
 /**
- * @brief Ä£¿é³õÊ¼»¯
+ * @brief æ¨¡å—åˆå§‹åŒ–
  */
 void angle_module_init(AngleHandle_t *h)
 {
@@ -506,18 +507,17 @@ void angle_module_init(AngleHandle_t *h)
 }
 
 /**
- * @brief 50msÈí¼ş¶¨Ê±Æ÷ÈÎÎñ
+ * @brief 50msè½¯ä»¶å®šæ—¶å™¨ä»»åŠ¡
  */
 int32_t timer_50ms_angle_task(INT32_T *result)
 {
     AngleHandle_t *h = &g_angle_handle;
 	INT16_T result_X,result_Y;
     INT32_T angle;
-	static int32_t angle_filt_q14_last = 0;
     if(h->init_flag == 0U)
     {
         angle_module_init(h);
-		//1.¶ÁÈ¡4Â·ADCÔ­Ê¼Öµ£¬Ìæ»»Ó²¼ş½Ó¿Ú
+		//1.è¯»å–4è·¯ADCåŸå§‹å€¼ï¼Œæ›¿æ¢ç¡¬ä»¶æ¥å£
 		for(uint8_t ch = 0U; ch < ADC_CHANNEL_NUM; ch++)
 		{
 			h->adc_raw[ch] = result[ch];
@@ -532,25 +532,28 @@ int32_t timer_50ms_angle_task(INT32_T *result)
 
 
 
-		//4.ADC×ªµ¥È¦½Ç¶ÈQ14
+		//4.ADCè½¬å•åœˆè§’åº¦Q14
 		h->angle_mod_q14 = adc_to_mod_q14(angle);
 		//TDD_VBAT_LOGE("angle_mod_q14[%d]",h->angle_mod_q14);
-		//±£´æÉÏÒ»ÅÄÁ¬Ğø½Ç¶È
-		h->angle_cont_q14 = h->angle_mod_q14;//¼ÇÂ¼µÚÒ»´Î½Ç¶È£¬±ÜÃâ½âËãÁ¬Ğø½Ç¶ÈÊ±180¶ÈÁÙ½ç×î¶àÏà²îÁË360¶È¡£
+		//ä¿å­˜ä¸Šä¸€æ‹è¿ç»­è§’åº¦
+		h->angle_cont_q14 = h->angle_mod_q14;//è®°å½•ç¬¬ä¸€æ¬¡è§’åº¦ï¼Œé¿å…è§£ç®—è¿ç»­è§’åº¦æ—¶180åº¦ä¸´ç•Œæœ€å¤šç›¸å·®äº†360åº¦ã€‚
+		//ç¬¬ä¸€æ‹ä¸å‚ä¸è§’é€Ÿåº¦è®¡ç®—ï¼Œå¦åˆ™ä¸‹ä¸€æ‹ä¼šç›¸å¯¹0ç®—å‡ºå·¨å¤§çš„å‡é€Ÿåº¦å°–å³°
+		h->angle_filt_q14 = h->angle_mod_q14;
+		h->angle_filt_last_q14 = h->angle_mod_q14;
         return 0;
     }
 
-    //1.¶ÁÈ¡4Â·ADCÔ­Ê¼Öµ£¬Ìæ»»Ó²¼ş½Ó¿Ú
+    //1.è¯»å–4è·¯ADCåŸå§‹å€¼ï¼Œæ›¿æ¢ç¡¬ä»¶æ¥å£
     for(uint8_t ch = 0U; ch < ADC_CHANNEL_NUM; ch++)
     {
         h->adc_raw[ch] = result[ch];
     }
 
-    //2.ADCÃ¿Â·»¬¶¯Æ½¾ùÂË²¨
+    //2.ADCæ¯è·¯æ»‘åŠ¨å¹³å‡æ»¤æ³¢
 //    int32_t adc_filt_q14[ADC_CHANNEL_NUM];
 //    for(uint8_t ch = 0U; ch < ADC_CHANNEL_NUM; ch++)
 //    {
-//        //adc_rawÊÇuint16£¬Ö±½Ó×÷Îª¶¨µãÊäÈë
+//        //adc_rawæ˜¯uint16ï¼Œç›´æ¥ä½œä¸ºå®šç‚¹è¾“å…¥
 //        adc_filt_q14[ch] = slide_avg_update(&h->adc_slide[ch], (int32_t)h->adc_raw[ch], ADC_WIN_SIZE);
 //    }
 
@@ -565,26 +568,25 @@ int32_t timer_50ms_angle_task(INT32_T *result)
 
 
 
-    //4.ADC×ªµ¥È¦½Ç¶ÈQ14
+    //4.ADCè½¬å•åœˆè§’åº¦Q14
     h->angle_mod_q14 = adc_to_mod_q14(angle);
     //TDD_VBAT_LOGE("angle_mod_q14[%d]",h->angle_mod_q14);
-    //±£´æÉÏÒ»ÅÄÁ¬Ğø½Ç¶È
+    //ä¿å­˜ä¸Šä¸€æ‹è¿ç»­è§’åº¦
     h->angle_cont_prev_q14 = h->angle_cont_q14;
 
-    //6.½â¾íÈÆµÃµ½Á¬Ğø¶àÈ¦½Ç¶È(Q14)
+    //6.è§£å·ç»•å¾—åˆ°è¿ç»­å¤šåœˆè§’åº¦(Q14)
     angle_unwrap_process_q14(h, h->angle_mod_q14);
      //TDD_VBAT_LOGE("angle_cont_q14[%d]",h->angle_cont_q14);
 
      
-    //3.Á¬Ğø½Ç¶È»¬¶¯ÂË²¨£¨½ûÖ¹¶Ô»·ĞÎ0?360ÂË²¨£©
+    //3.è¿ç»­è§’åº¦æ»‘åŠ¨æ»¤æ³¢ï¼ˆç¦æ­¢å¯¹ç¯å½¢0?360æ»¤æ³¢ï¼‰
     h->angle_filt_q14 = slide_avg_update(&h->ang_slide, h->angle_cont_q14, ANG_WIN_SIZE);
     //TDD_VBAT_LOGE("angle_filt_q14[%d]",h->angle_filt_q14);
 	
-    // //5.¼ÆËã½ÇËÙ¶È ¡ã/s Q14
-    // //delta_angle = angle_filt - angle_prev; ¦Ø = delta * 1000 / TICK_MS
-    int32_t delta_ang_q14 = h->angle_filt_q14 - angle_filt_q14_last;
+    //5.è®¡ç®—è§’é€Ÿåº¦ï¼šå•ä½æ˜¯"åº¦/é‡‡æ ·å‘¨æœŸ"(ä¸æ˜¯Â°/s)ï¼Œä¸Šå±‚é˜ˆå€¼æŒ‰æ‹è®¡ç®—
+    int32_t delta_ang_q14 = h->angle_filt_q14 - h->angle_filt_last_q14;
     int64_t vel_temp = (int64_t)delta_ang_q14;
-		angle_filt_q14_last = h->angle_filt_q14;
+		h->angle_filt_last_q14 = h->angle_filt_q14;
     h->ang_vel_raw_q14 = (int32_t)vel_temp;
     h->current = result[4];
     h->current_filt = slide_avg_update(&h->current_slide, h->current, ANG_WIN_SIZE);
@@ -592,8 +594,8 @@ int32_t timer_50ms_angle_task(INT32_T *result)
     //TDD_VBAT_LOGE("current_filt[%d]",h->current_filt);
 
 
-    // //½ÇËÙ¶È»¬¶¯ÂË²¨
-    h->ang_vel_filt_q14 = slide_avg_update(&h->vel_slide, h->ang_vel_raw_q14, 1);
+    //è§’é€Ÿåº¦æ»‘åŠ¨æ»¤æ³¢
+    h->ang_vel_filt_q14 = slide_avg_update(&h->vel_slide, h->ang_vel_raw_q14, ANG_WIN_SIZE);
     return h->angle_filt_q14;
 }
 int32_t get_ang_vel_flit(void)
@@ -605,10 +607,10 @@ int32_t get_motor_current_flit(void)
     return g_angle_handle.current_filt;
 }
 /**
- * @brief »ñÈ¡ÒµÎñÊı¾İ(È«²¿Q14¶¨µã)
- * @param out_mod_q14 Êä³öµ¥È¦½Ç¶ÈQ14 [0 ~ 360*Q14_SCALE]
- * @param out_cont_q14 Êä³öÂË²¨ºóÁ¬Ğø½Ç¶ÈQ14
- * @param out_vel_q14 Êä³öÂË²¨ºó½ÇËÙ¶ÈQ14£¬µ¥Î»¡ã/s
+ * @brief è·å–ä¸šåŠ¡æ•°æ®(å…¨éƒ¨Q14å®šç‚¹)
+ * @param out_mod_q14 è¾“å‡ºå•åœˆè§’åº¦Q14 [0 ~ 360*Q14_SCALE]
+ * @param out_cont_q14 è¾“å‡ºæ»¤æ³¢åè¿ç»­è§’åº¦Q14
+ * @param out_vel_q14 è¾“å‡ºæ»¤æ³¢åè§’é€Ÿåº¦Q14ï¼Œå•ä½Â°/s
  */
 void angle_get_business_data(int32_t *out_mod_q14, int32_t *out_cont_q14, int32_t *out_vel_q14)
 {
@@ -628,7 +630,7 @@ void angle_get_business_data(int32_t *out_mod_q14, int32_t *out_cont_q14, int32_
 }
 
 /**
- * @brief ÖØÖÃÁ¬Ğø½Ç¶ÈÀÛ¼Æ
+ * @brief é‡ç½®è¿ç»­è§’åº¦ç´¯è®¡
  */
 void angle_reset_continuous(void)
 {
@@ -638,36 +640,38 @@ void angle_reset_continuous(void)
     slide_avg_init(&h->ang_slide);
     slide_avg_init(&h->vel_slide);
     slide_avg_init(&h->current_slide);
+    h->angle_filt_q14 = 0;
+    h->angle_filt_last_q14 = 0;   //!< ä¸æ¸…é›¶ä¼šåœ¨ä¸‹ä¸€æ‹ç®—å‡ºä¸€ä¸ªå·¨å¤§çš„å‡è§’é€Ÿåº¦å°–å³°
     h->ang_vel_raw_q14 = 0;
     h->ang_vel_filt_q14 = 0;
 	h->init_flag = 0;
 }
 
 /*
-==== Ê¹ÓÃËµÃ÷ ====
-³õÊ¼»¯£ºangle_module_init(&g_angle_handle);
-50ms¶¨Ê±Æ÷µ÷ÓÃ£ºtimer_50ms_angle_task();
+==== ä½¿ç”¨è¯´æ˜ ====
+åˆå§‹åŒ–ï¼šangle_module_init(&g_angle_handle);
+50mså®šæ—¶å™¨è°ƒç”¨ï¼štimer_50ms_angle_task();
 
-¶ÁÈ¡£º
+è¯»å–ï¼š
 int32_t mod_q14, cont_q14, w_q14;
 angle_get_business_data(&mod_q14, &cont_q14, &w_q14);
 
-¶¨µã×ªÊµ¼ÊÎïÀíÖµ£º
+å®šç‚¹è½¬å®é™…ç‰©ç†å€¼ï¼š
 float deg_mod = (float)mod_q14 / Q14_SCALE;
 float deg_cont = (float)cont_q14 / Q14_SCALE;
 float deg_per_s = (float)w_q14 / Q14_SCALE;
 
-×ÜÈ¦Êı£º float turns = (float)cont_q14 / (Q14_FULL_ANGLE);
+æ€»åœˆæ•°ï¼š float turns = (float)cont_q14 / (Q14_FULL_ANGLE);
 
-µ÷²Î£º
-ADC_WIN_SIZE    ADC»¬¶¯´°¿Ú£¬8?16£»Ô½´óÔ½Æ½»¬£¬ÖÍºóÔö¼Ó
-ANG_WIN_SIZE    ½Ç¶È»¬¶¯´°¿Ú£¬4?10£»
-Òì³£±£»¤£ºABNORMAL_DELTA_Q14
+è°ƒå‚ï¼š
+ADC_WIN_SIZE    ADCæ»‘åŠ¨çª—å£ï¼Œ8?16ï¼›è¶Šå¤§è¶Šå¹³æ»‘ï¼Œæ»åå¢åŠ 
+ANG_WIN_SIZE    è§’åº¦æ»‘åŠ¨çª—å£ï¼Œ4?10ï¼›
+å¼‚å¸¸ä¿æŠ¤ï¼šABNORMAL_DELTA_Q14
 
-×¢Òâ£º
-1¡¢È«²¿int32£¬³Ë·¨ÖĞ¼ä±ØĞëÓÃint64·ÀÖ¹Òç³ö£»
-2¡¢ÎŞÈÎºÎfloat/math.h¿âµ÷ÓÃ£¬M0/M0+ÎŞFPUÖ±½ÓÅÜ£»
-3¡¢»¬¶¯ÂË²¨´°¿ÚÌîÂúÇ°Êä³ö»áÖğ²½ÊÕÁ²£»
-4¡¢HAL_ADC_GetValue(ch)Ìæ»»³ÉÄãÆ½Ì¨¶ÁADCµÄº¯Êı¡£
+æ³¨æ„ï¼š
+1ã€å…¨éƒ¨int32ï¼Œä¹˜æ³•ä¸­é—´å¿…é¡»ç”¨int64é˜²æ­¢æº¢å‡ºï¼›
+2ã€æ— ä»»ä½•float/math.håº“è°ƒç”¨ï¼ŒM0/M0+æ— FPUç›´æ¥è·‘ï¼›
+3ã€æ»‘åŠ¨æ»¤æ³¢çª—å£å¡«æ»¡å‰è¾“å‡ºä¼šé€æ­¥æ”¶æ•›ï¼›
+4ã€HAL_ADC_GetValue(ch)æ›¿æ¢æˆä½ å¹³å°è¯»ADCçš„å‡½æ•°ã€‚
 */
 
