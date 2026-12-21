@@ -284,11 +284,19 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 
 
 // 手动开关锁检测参数（空闲轮询 + 动作期间快采样）
-#define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期
-#define MANUAL_ANGLE_RUN_PERIOD_MS      (50)    //!< 检测到动作后的采样周期
-#define MANUAL_ANGLE_START_DELTA        (15)    //!< 单拍位移超过该值判为开始手动操作(度)
-#define MANUAL_ANGLE_STOP_DELTA         (4)     //!< 单拍位移小于该值视为静止(度)
-#define MANUAL_ANGLE_STOP_CNT           (4)     //!< 连续静止拍数达到该值判定动作结束
+// 采样周期的上限由"解卷绕"决定：drv_angle 只能识别单拍 <180° 的转动，超过就会卷到
+// 反方向，表现为"角度不连续/行程来回跳"。手拧 900° 锁体传感器约 3600°，快速拧时
+// 传感器转速可达 4000°/s 以上：
+//   动作期间 20ms → 单拍 ~80°，安全(这是修好长行程锁体的关键)；
+//   空闲 100ms    → 单拍可能 >180°(会失步)，但只影响"起手第一拍"，该拍已被丢弃，
+//                   随后立即切到 20ms 快采样，不会影响行程累积；
+//   空闲另保持 100ms 是为了省电：每次采样都要初始化 ADC+读 5 路+算 atan2，
+//   实测占空比不小，改成 50ms 会明显抬高静态电流。
+#define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期(省电优先)
+#define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
+#define MANUAL_ANGLE_START_DELTA        (8)     //!< 单拍位移超过该值判为开始手动操作(度)
+#define MANUAL_ANGLE_STOP_DELTA         (3)     //!< 单拍位移小于该值视为静止(度)
+#define MANUAL_ANGLE_STOP_CNT           (12)    //!< 连续静止拍数(12*20ms=240ms)判定动作结束
 #define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (20)    //!< 结算后的冷却拍数(20*50ms=1s)
 
@@ -476,9 +484,9 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         }
     }else{
         // ---- 手动开关锁检测 ----
-        // 机械结构：门外 90° = 角度传感器 1 圈(360°)。手动拧门内旋钮必须靠"位移"判断，
-        // 不能用原来的"角速度>20 起转 + 静止3.5s结算"，那个阈值实际是400°/s，手动拧根本
-        // 达不到；而且空闲时1s才采一次，1圈的真实行程会被采样混叠/跳变保护直接丢掉。
+        // 机械结构：门外转 90° = 角度传感器约 1 圈(360°)，所以手拧 540°/900° 的锁体
+        // 传感器行程约为 2160°/3600°。手动拧必须靠"位移"判断，不能用原来的"角速度>20
+        // 起转 + 静止3.5s结算"，那个阈值实际是400°/s，手动拧根本达不到。
         INT32_T manual_delta = angle_cal - s_manual_last_angle;
         s_manual_last_angle = angle_cal;
 
@@ -503,6 +511,11 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
             if (s_manual_active == FALSE) {
                 // 空闲：慢速轮询，既能在休眠唤醒窗口(500ms广播/60sRTC)里发现转动，又不会长期占用CPU
                 motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
+                return;
+            } else {
+                // 刚判定开始：丢掉这一拍(休眠唤醒后的首个采样可能是跨越式跳变)，
+                // 从下一拍开始按快采样累积行程，避免起手就带进一个错误位移
+                motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_RUN_PERIOD_MS);
                 return;
             }
         }
