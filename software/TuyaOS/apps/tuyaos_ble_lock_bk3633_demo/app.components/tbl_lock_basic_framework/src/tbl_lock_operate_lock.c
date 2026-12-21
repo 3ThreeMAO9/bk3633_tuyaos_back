@@ -296,9 +296,10 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
 #define MANUAL_ANGLE_START_DELTA        (8)     //!< 单拍位移超过该值判为开始手动操作(度)
 #define MANUAL_ANGLE_STOP_DELTA         (3)     //!< 单拍位移小于该值视为静止(度)
-#define MANUAL_ANGLE_STOP_CNT           (12)    //!< 连续静止拍数(12*20ms=240ms)判定动作结束
+#define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
+#define MANUAL_ANGLE_RESUME_TTL         (15)    //!< 结算后继续累积的宽限拍数(15*100ms=1.5s)
 #define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
-#define MANUAL_ANGLE_COOLDOWN_CNT       (20)    //!< 结算后的冷却拍数(20*50ms=1s)
+#define MANUAL_ANGLE_COOLDOWN_CNT       (3)     //!< 结算后的冷却拍数(约300ms，允许快速来回开关)
 
 STATIC BOOL_T  s_manual_active   = FALSE;
 STATIC INT32_T s_manual_travel   = 0;
@@ -306,34 +307,25 @@ STATIC INT32_T s_manual_peak     = 0;   //!< 本次动作的最大行程(带符�
 STATIC INT32_T s_manual_last_angle = 0;
 STATIC UINT8_T s_manual_stop_cnt = 0;
 STATIC UINT8_T s_manual_cooldown = 0;
+STATIC INT32_T s_manual_stroke_learn = 0;   //!< 手动实测最大行程，用于自适应认可阈值
+STATIC INT32_T s_manual_resume_peak = 0;    //!< 停顿后续累积的基准行程(带符号)
+STATIC UINT8_T s_manual_resume_ttl  = 0;    //!< 续累积剩余宽限拍数
 uint8_t cal_motor_step = 0;
 static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
 extern int32_t get_ang_vel_flit(void);
 extern void angle_reset_continuous(void);
 
-// 本机标定行程(传感器角度)：取开/关两者的较大值，用于把各类判据按比例缩放，
-// 这样同一份固件可以兼容手拧 90°(传感器约1圈)、540°、900° 等不同锁体。
-STATIC INT32_T motor_stroke_reference(VOID_T)
-{
-    INT32_T open_ang  = abs(moto_drv_paras.angle_open);
-    INT32_T close_ang = abs(moto_drv_paras.angle_close);
-    INT32_T stroke = (open_ang > close_ang) ? open_ang : close_ang;
-
-    return (stroke < MOTOR_ANGLE_REACH_MIN_TARGET) ? 0 : stroke;
-}
-
-// 手动操作认可阈值：标定行程的 1/3(90°/540°/900° 锁体分别约 120/720/1200)
+// 手动操作认可阈值：以"手动实测最大行程"的一半为准(下限 120)。
+// 不能用标定行程来折算——实测同一台锁：标定值 4194，而手动一次只有约 300，
+// 两者比例随机械结构差异极大(90°锁体标定769/手动390，900°锁体标定4194/手动300)。
 STATIC INT32_T motor_manual_accept_travel(VOID_T)
 {
-    INT32_T stroke = motor_stroke_reference();
     INT32_T accept = 0;
 
-    if (stroke <= 0) {
-        return MANUAL_ANGLE_SETTLE_TRAVEL_MIN;
+    if (s_manual_stroke_learn > 0) {
+        accept = s_manual_stroke_learn / 2;
     }
-
-    accept = stroke / 3;
 
     return (accept < MANUAL_ANGLE_SETTLE_TRAVEL_MIN) ? MANUAL_ANGLE_SETTLE_TRAVEL_MIN : accept;
 }
@@ -375,7 +367,13 @@ STATIC INT32_T motor_close_angle_target(VOID_T)
     return s_close_angle_learn;
 }
 
-// 用一次手动关锁的实测行程修正关锁目标：首次直接采用，之后按 1/4 权重平滑
+// 用手动关锁的实测行程修正关锁目标：
+// - 首次直接采用；
+// - 明显小于当前学习值(不足1/3)时，先按"可能只是半程手动"忽略，连续3次才认定并重同步，
+//   避免一次半程操作就把电机提前制动、锁关不到位；
+// - 其余情况按 1/4 权重平滑。
+STATIC UINT8_T s_close_small_cnt = 0;
+
 STATIC VOID_T motor_close_angle_learn_update(INT32_T observed)
 {
     if (observed < motor_manual_accept_travel()) {
@@ -387,7 +385,17 @@ STATIC VOID_T motor_close_angle_learn_update(INT32_T observed)
 
     if (s_close_angle_learn <= 0) {
         s_close_angle_learn = observed;
+    } else if (observed * 3 < s_close_angle_learn) {
+        s_close_small_cnt++;
+        if (s_close_small_cnt < 3) {
+            tbl_lock_log_info("close angle ignore small obs[%d] learn[%d]", observed, s_close_angle_learn);
+            return;
+        }
+        s_close_small_cnt = 0;
+        s_close_angle_learn = observed;
+        tbl_lock_log_info("close angle resync small obs[%d]", observed);
     } else {
+        s_close_small_cnt = 0;
         s_close_angle_learn = (s_close_angle_learn * ((1 << MOTOR_CLOSE_LEARN_WEIGHT_SHIFT) - 1) + observed) >> MOTOR_CLOSE_LEARN_WEIGHT_SHIFT;
     }
 
@@ -491,13 +499,32 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         s_manual_last_angle = angle_cal;
 
         if (s_manual_active == FALSE) {
+            // 宽限期倒计时：超时则丢弃"续累积"基准
+            if ((s_manual_cooldown == 0) && (s_manual_resume_ttl > 0)) {
+                s_manual_resume_ttl--;
+                if (s_manual_resume_ttl == 0) {
+                    s_manual_resume_peak = 0;
+                }
+            }
+
             if (s_manual_cooldown > 0) {
                 s_manual_cooldown--;
             } else if ((manual_delta >= MANUAL_ANGLE_START_DELTA) || (manual_delta <= -MANUAL_ANGLE_START_DELTA)) {
                 // 有位移即认为开始手动操作，切换为快采样去解算方向/行程
                 s_manual_active = TRUE;
-                s_manual_travel = 0;
-                s_manual_peak   = 0;
+                // 若上一次是"行程偏小"的结算，且这次方向相同且还在宽限期内，
+                // 认为只是中途停顿，接着上次的行程继续累加，而不是从0重算
+                if ((s_manual_resume_peak != 0) && (s_manual_resume_ttl > 0) &&
+                    ((s_manual_resume_peak > 0) == (manual_delta > 0))) {
+                    s_manual_travel = s_manual_resume_peak;
+                    s_manual_peak   = s_manual_resume_peak;
+                    tbl_lock_log_info("manual resume, travel[%d]", s_manual_travel);
+                } else {
+                    s_manual_travel = 0;
+                    s_manual_peak   = 0;
+                }
+                s_manual_resume_peak = 0;
+                s_manual_resume_ttl  = 0;
                 s_manual_stop_cnt = 0;
                 tbl_lock_log_info("manual start, angle[%d] delta[%d]", angle_cal, manual_delta);
 #if (configSUPORT_SLEEP_MODE)
@@ -559,9 +586,18 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         // 认可阈值按标定行程缩放(90°/540°/900° 锁体分别约 120/720/1200)，兼容不同锁体行程
         INT32_T accept_travel = motor_manual_accept_travel();
         if ((travel < accept_travel) && (travel > -accept_travel)) {
-            // 行程太小(回弹/磕碰/噪声)，不作为一次开关锁
-            tbl_lock_log_info("manual ignore, travel too small(%d<%d)", travel, accept_travel);
+            // 行程太小(回弹/磕碰/噪声)：不作为一次开关锁，
+            // 但保留基准，1.5s 内同方向继续转动就接着累加(手拧中途常有短暂停顿)
+            s_manual_resume_peak = travel;
+            s_manual_resume_ttl  = MANUAL_ANGLE_RESUME_TTL;
+            tbl_lock_log_info("manual ignore, travel too small(%d<%d), keep for resume", travel, accept_travel);
             return;
+        }
+
+        // 记录手动最大行程，下次的认可阈值按它的一半自适应
+        if (abs(travel) > s_manual_stroke_learn) {
+            s_manual_stroke_learn = abs(travel);
+            tbl_lock_log_info("manual stroke learn[%d]", s_manual_stroke_learn);
         }
 
         if ((moto_drv_paras.angle_open != 0) && (moto_drv_paras.angle_close != 0)) {
