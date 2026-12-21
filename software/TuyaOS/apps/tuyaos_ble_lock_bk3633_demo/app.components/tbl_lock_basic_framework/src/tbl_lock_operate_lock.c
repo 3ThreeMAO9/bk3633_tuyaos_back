@@ -266,30 +266,30 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 // 电机开关锁到位判定参数
 // 策略：开锁必须靠堵转保证到位(顶到机械末端)；关锁按"学习到的关锁行程"提前停。
 // 关锁目标 = 标定值与手动关锁实测值融合学习：
-//   1) 标定值 angle_close(实测 ~769) 是"顶到末端后的堵转行程"，约为手动实际行程(实测 ~390)的 2 倍；
-//   2) 所以初值用 标定值/堵转系数 折算，之后每识别到一次手动关锁用 EMA 修正，
-//      越用越贴近本机真实行程，不再依赖写死的常数。
+//   1) 标定值 angle_close 是"顶到末端后的堵转行程"，约为手动实际行程的 N 倍(本机实测约2)；
+//   2) 初值用 标定值/堵转系数 折算，之后每识别到一次手动关锁用 EMA 修正。
+// 兼容性：不同锁体手拧行程不同(90°/540°/900°)，传感器行程随之变化(约360°/2160°/3600°)，
+// 所以下面所有判据都按标定行程的比例计算，不再用固定角度。
 #define MOTOR_ANGLE_REACH_MIN_TRAVEL    (30)    //!< 至少走过的角度，避免起步即判到位
 #define MOTOR_ANGLE_REACH_MIN_TARGET    (60)    //!< 标定行程小于该值视为未标定(0/-1等占位值)
-#define MOTOR_CLOSE_ANGLE_TOL           (60)    //!< 关锁到位容差
-#define MOTOR_CLOSE_STALL_RATIO         (2)     //!< 标定堵转行程/手动实际行程，实测约2
-#define MOTOR_CLOSE_LEARN_MIN_OBS       (240)   //!< 手动关锁行程达到该值才参与学习，避免半程误学
+#define MOTOR_CLOSE_ANGLE_TOL_DIV       (6)     //!< 关锁到位容差 = 目标行程/6
+#define MOTOR_CLOSE_ANGLE_TOL_MIN       (40)    //!< 关锁容差下限
+#define MOTOR_CLOSE_STALL_RATIO         (2)     //!< 标定堵转行程/手动实际行程，本机实测约2
 #define MOTOR_CLOSE_LEARN_WEIGHT_SHIFT  (2)     //!< EMA系数：新值权重 1/4
+#define MOTOR_STROKE_MAX                (4200)  //!< 行程上限(兼容手拧900度锁体，传感器约3600度)
 #define MOTOR_CLOSE_ANGLE_MIN           (120)   //!< 学习值下限
-#define MOTOR_CLOSE_ANGLE_MAX           (900)   //!< 学习值上限
-// 标定判据：本机是 4:1 传动(门外 90° = 传感器 1 圈 360°)，原来的 1080° 永远打不到，
-// 会导致标定必然失败、angle_open/angle_close 一直是占位值。按实际行程取 240°(2/3 圈)。
-#define MOTOR_CAL_MIN_TRAVEL            (240)
-#define MOTOR_CAL_NEAR_TRAVEL           (150)   //!< 标定时"已接近开锁位置"的容差
+// 标定判据：只要"堵转前确实转动了"就算成功，具体行程由锁体决定
+#define MOTOR_CAL_MIN_TRAVEL            (120)
+#define MOTOR_CAL_NEAR_TRAVEL           (150)   //!< 标定时"已接近开锁位置"的容差下限
 
-// 手动开关锁检测参数（门外 90° = 传感器 1 圈 360°）
+
+// 手动开关锁检测参数（空闲轮询 + 动作期间快采样）
 #define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (50)    //!< 检测到动作后的采样周期
 #define MANUAL_ANGLE_START_DELTA        (15)    //!< 单拍位移超过该值判为开始手动操作(度)
 #define MANUAL_ANGLE_STOP_DELTA         (4)     //!< 单拍位移小于该值视为静止(度)
 #define MANUAL_ANGLE_STOP_CNT           (4)     //!< 连续静止拍数达到该值判定动作结束
-#define MANUAL_ANGLE_SETTLE_TRAVEL      (120)   //!< 峰值行程达到该值才认可一次开关锁
-#define MANUAL_ANGLE_MAX_TRAVEL         (900)   //!< 行程上限，防止异常时一直累积
+#define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (20)    //!< 结算后的冷却拍数(20*50ms=1s)
 
 STATIC BOOL_T  s_manual_active   = FALSE;
@@ -303,6 +303,40 @@ static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
 extern int32_t get_ang_vel_flit(void);
 extern void angle_reset_continuous(void);
+
+// 本机标定行程(传感器角度)：取开/关两者的较大值，用于把各类判据按比例缩放，
+// 这样同一份固件可以兼容手拧 90°(传感器约1圈)、540°、900° 等不同锁体。
+STATIC INT32_T motor_stroke_reference(VOID_T)
+{
+    INT32_T open_ang  = abs(moto_drv_paras.angle_open);
+    INT32_T close_ang = abs(moto_drv_paras.angle_close);
+    INT32_T stroke = (open_ang > close_ang) ? open_ang : close_ang;
+
+    return (stroke < MOTOR_ANGLE_REACH_MIN_TARGET) ? 0 : stroke;
+}
+
+// 手动操作认可阈值：标定行程的 1/3(90°/540°/900° 锁体分别约 120/720/1200)
+STATIC INT32_T motor_manual_accept_travel(VOID_T)
+{
+    INT32_T stroke = motor_stroke_reference();
+    INT32_T accept = 0;
+
+    if (stroke <= 0) {
+        return MANUAL_ANGLE_SETTLE_TRAVEL_MIN;
+    }
+
+    accept = stroke / 3;
+
+    return (accept < MANUAL_ANGLE_SETTLE_TRAVEL_MIN) ? MANUAL_ANGLE_SETTLE_TRAVEL_MIN : accept;
+}
+
+// 标定时判断"是否已回到开锁位置"的容差，按开锁行程缩放(兼容不同锁体行程)
+STATIC INT32_T motor_cal_near_travel(VOID_T)
+{
+    INT32_T tol = abs(moto_drv_paras.angle_open) / 6;
+
+    return (tol < MOTOR_CAL_NEAR_TRAVEL) ? MOTOR_CAL_NEAR_TRAVEL : tol;
+}
 
 // 关锁目标学习值(度，绝对值)：0 表示还没初始化
 STATIC INT32_T s_close_angle_learn = 0;
@@ -325,8 +359,8 @@ STATIC INT32_T motor_close_angle_target(VOID_T)
     if (s_close_angle_learn < MOTOR_CLOSE_ANGLE_MIN) {
         s_close_angle_learn = MOTOR_CLOSE_ANGLE_MIN;
     }
-    if (s_close_angle_learn > MOTOR_CLOSE_ANGLE_MAX) {
-        s_close_angle_learn = MOTOR_CLOSE_ANGLE_MAX;
+    if (s_close_angle_learn > MOTOR_STROKE_MAX) {
+        s_close_angle_learn = MOTOR_STROKE_MAX;
     }
     tbl_lock_log_info("close angle seed[%d] from cal[%d]", s_close_angle_learn, cal);
 
@@ -336,11 +370,11 @@ STATIC INT32_T motor_close_angle_target(VOID_T)
 // 用一次手动关锁的实测行程修正关锁目标：首次直接采用，之后按 1/4 权重平滑
 STATIC VOID_T motor_close_angle_learn_update(INT32_T observed)
 {
-    if (observed < MOTOR_CLOSE_LEARN_MIN_OBS) {
+    if (observed < motor_manual_accept_travel()) {
         return;
     }
-    if (observed > MOTOR_CLOSE_ANGLE_MAX) {
-        observed = MOTOR_CLOSE_ANGLE_MAX;
+    if (observed > MOTOR_STROKE_MAX) {
+        observed = MOTOR_STROKE_MAX;
     }
 
     if (s_close_angle_learn <= 0) {
@@ -366,6 +400,7 @@ STATIC VOID_T motor_close_angle_learn_reset(VOID_T)
 STATIC BOOL_T motor_close_angle_reached(INT32_T angle_cal)
 {
     INT32_T target = 0;
+    INT32_T tol = 0;
 
     if (abs(moto_drv_paras.angle_close) < MOTOR_ANGLE_REACH_MIN_TARGET) {
         return FALSE;
@@ -380,11 +415,17 @@ STATIC BOOL_T motor_close_angle_reached(INT32_T angle_cal)
         return FALSE;
     }
 
-    if (moto_drv_paras.angle_close > 0) {
-        return (angle_cal >= (target - MOTOR_CLOSE_ANGLE_TOL));
+    // 容差随行程缩放：短行程锁体用小容差，长行程锁体(540°/900°)用大容差
+    tol = target / MOTOR_CLOSE_ANGLE_TOL_DIV;
+    if (tol < MOTOR_CLOSE_ANGLE_TOL_MIN) {
+        tol = MOTOR_CLOSE_ANGLE_TOL_MIN;
     }
 
-    return (angle_cal <= (-target + MOTOR_CLOSE_ANGLE_TOL));
+    if (moto_drv_paras.angle_close > 0) {
+        return (angle_cal >= (target - tol));
+    }
+
+    return (angle_cal <= (-target + tol));
 }
 
 STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
@@ -483,7 +524,7 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         }
 
         if ((s_manual_stop_cnt < MANUAL_ANGLE_STOP_CNT) &&
-            (((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak) < MANUAL_ANGLE_MAX_TRAVEL)) {
+            (((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak) < MOTOR_STROKE_MAX)) {
             tbl_lock_log_info("manual turning, travel[%d] peak[%d] delta[%d]", s_manual_travel, s_manual_peak, manual_delta);
             return;
         }
@@ -497,11 +538,16 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         s_manual_peak   = 0;
         s_manual_stop_cnt = 0;
         s_manual_cooldown = MANUAL_ANGLE_COOLDOWN_CNT;
+        // 复位连续角度累加：手拧 540°/900° 的锁体单次行程可达 2160°/3600°，
+        // 连续多次手动操作会让 INT16 角度溢出，每次结算后归零
+        angle_reset_continuous();
 
         tbl_lock_log_info("manual settle, travel[%d] open[%d] close[%d]", travel, moto_drv_paras.angle_open, moto_drv_paras.angle_close);
-        if ((travel < MANUAL_ANGLE_SETTLE_TRAVEL) && (travel > -MANUAL_ANGLE_SETTLE_TRAVEL)) {
+        // 认可阈值按标定行程缩放(90°/540°/900° 锁体分别约 120/720/1200)，兼容不同锁体行程
+        INT32_T accept_travel = motor_manual_accept_travel();
+        if ((travel < accept_travel) && (travel > -accept_travel)) {
             // 行程太小(回弹/磕碰/噪声)，不作为一次开关锁
-            tbl_lock_log_info("manual ignore, travel too small");
+            tbl_lock_log_info("manual ignore, travel too small(%d<%d)", travel, accept_travel);
             return;
         }
 
@@ -618,7 +664,7 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
                 tbl_lock_log_info("succ4----------------------------------");
                 cal_motor_step = 0;
                 interactive_binding_success();
-            }else if(current >= CERRENT_SET && abs(angle_cal - moto_drv_paras.angle_open) < MOTOR_CAL_NEAR_TRAVEL)
+            }else if(current >= CERRENT_SET && abs(angle_cal - moto_drv_paras.angle_open) < motor_cal_near_travel())
             {
                 moto_drv_paras.angle_open = angle_cal;
                 tbl_lock_angle_out_protect_immediately();
