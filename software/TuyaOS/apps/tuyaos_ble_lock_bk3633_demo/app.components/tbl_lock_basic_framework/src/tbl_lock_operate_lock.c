@@ -731,6 +731,15 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         }
     }
 }
+
+// 手动开关锁是否正在进行(含"已出现位移、正在确认"的阶段)。
+// 休眠管理用它避免"拧到一半正好进休眠"：一旦休眠会 deinit 角度 ADC 并挂起采样，
+// 行程会断成两截，表现为识别不到或行程偏小。
+BOOL_T tbl_lock_manual_angle_active(VOID_T)
+{
+    return ((s_manual_active != FALSE) || (s_manual_cand_dir != 0)) ? TRUE : FALSE;
+}
+
 STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
 {
     if(cal_motor_step == 0)return;

@@ -34,6 +34,7 @@
 #include "tdl_lock_port.h"
 #include "tbl_lock_button_sensor.h"
 #include "tbl_lock_comm.h"
+#include "tbl_lock_operate_lock.h"
 #include "custom_app_product_test.h"
 #include "custom_app_lighting_mgr.h"
 #if (configUSE_M2M_MODULE)
@@ -158,6 +159,13 @@ BOOL_T lp_mgr_sleep_allowed_check(VOID_T)
     // (motor start)，但锁要几十秒后才真正动作。
     if (tdl_motor_ops.get_speed() != 0) {
         tuya_pm_log("sleep not allowed: motor running");
+        return FALSE;
+    }
+
+    // 手动开关锁动作进行中(含刚出现位移、正在确认的阶段)：此刻休眠会 deinit 角度 ADC
+    // 并挂起采样，行程被切成两段，现场表现为"拧着拧着就不识别了/行程很小"。
+    if (tbl_lock_manual_angle_active()) {
+        tuya_pm_log("sleep not allowed: manual operation");
         return FALSE;
     }
 
