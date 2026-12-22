@@ -299,6 +299,8 @@ OPERATE_RET tbl_lock_motor_return_original_state(BOOL_T direct_open);
 OPERATE_RET tbl_lock_angle_out_protect_immediately(VOID_T);
 OPERATE_RET tbl_lock_local_cal_motor_direction(VOID_T);
 BOOL_T tbl_lock_manual_angle_active(VOID_T);
+VOID_T tbl_lock_manual_angle_on_sleep(VOID_T);
+VOID_T tbl_lock_manual_angle_on_wakeup(VOID_T);
 /**
  * @brief tbl_lock_operate_lock_create_related_timer
  *

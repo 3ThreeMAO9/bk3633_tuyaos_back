@@ -607,6 +607,50 @@ int32_t get_motor_current_flit(void)
     return g_angle_handle.current_filt;
 }
 /**
+ * @brief 记录当前4路ADC原始值快照(休眠前调用)
+ * @param out 输出快照，长度 ADC_CHANNEL_NUM
+ */
+void angle_raw_snapshot(int32_t *out)
+{
+    AngleHandle_t *h = &g_angle_handle;
+
+    if(out == NULL)
+    {
+        return;
+    }
+
+    for(uint8_t i = 0U; i < ADC_CHANNEL_NUM; i++)
+    {
+        out[i] = h->adc_raw[i];
+    }
+}
+
+/**
+ * @brief 当前4路ADC与参考快照的绝对变化总量(各路差值的绝对值之和)
+ * @param ref 参考快照
+ * @retval 变化总量，单位 LSB。仅 1~2 个 LSB 属于重新采样的量化噪声
+ */
+int32_t angle_raw_abs_diff_sum(const int32_t *ref)
+{
+    AngleHandle_t *h = &g_angle_handle;
+    int32_t sum = 0;
+    int32_t diff;
+
+    if(ref == NULL)
+    {
+        return 0;
+    }
+
+    for(uint8_t i = 0U; i < ADC_CHANNEL_NUM; i++)
+    {
+        diff = h->adc_raw[i] - ref[i];
+        sum += (diff < 0) ? -diff : diff;
+    }
+
+    return sum;
+}
+
+/**
  * @brief 打印最近一次角度采样的原始ADC与解算结果，用于对比休眠前后的差异
  * @param tag 标识(如 sleep-before / sleep-after)
  */

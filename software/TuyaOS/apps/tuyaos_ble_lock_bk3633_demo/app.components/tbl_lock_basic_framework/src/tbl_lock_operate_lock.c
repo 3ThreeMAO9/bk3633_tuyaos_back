@@ -305,6 +305,11 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 #define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (3)     //!< 结算后的冷却拍数(约300ms，允许快速来回开关)
 
+// 唤醒后的 ADC 门槛：休眠前记录 4 路 ADC 原始值，唤醒后第一拍先比较绝对变化量。
+// 重新采样只差 1~2 个 LSB(实测约 8~18 度解算偏差)，而真实手拧会连续改变多路 ADC，
+// 变化量远大于该值。用这个判据可以彻底区分"量化噪声"与"真的拧了"。
+#define MANUAL_ANGLE_WAKE_RAW_NOISE     (4)     //!< 4路ADC绝对变化量(L1)不超过该值视为噪声
+
 STATIC BOOL_T  s_manual_active   = FALSE;
 STATIC INT32_T s_manual_travel   = 0;
 STATIC INT32_T s_manual_peak     = 0;   //!< 本次动作的最大行程(带符号)，旋钮回弹/回位后用峰值判断
@@ -314,11 +319,28 @@ STATIC UINT8_T s_manual_cooldown = 0;
 STATIC INT32_T s_manual_stroke_learn = 0;   //!< 手动实测最大行程，用于自适应认可阈值
 STATIC INT32_T s_manual_resume_peak = 0;    //!< 停顿后续累积的基准行程(带符号)
 STATIC UINT8_T s_manual_resume_ttl  = 0;    //!< 续累积剩余宽限拍数
+STATIC INT32_T s_manual_sleep_raw[4] = {0}; //!< 休眠前的4路ADC快照
+STATIC BOOL_T  s_manual_wake_gate    = FALSE;//!< 唤醒后第一拍需要做ADC变化量判定
 uint8_t cal_motor_step = 0;
 static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
 extern int32_t get_ang_vel_flit(void);
 extern void angle_reset_continuous(void);
+extern void angle_raw_snapshot(int32_t *out);
+extern int32_t angle_raw_abs_diff_sum(const int32_t *ref);
+
+// 休眠前记录 ADC 快照(由休眠管理在最后一拍采样后调用)
+VOID_T tbl_lock_manual_angle_on_sleep(VOID_T)
+{
+    angle_raw_snapshot(s_manual_sleep_raw);
+    s_manual_wake_gate = FALSE;
+}
+
+// 唤醒后置位门槛(由休眠管理在唤醒后第一拍采样后调用)
+VOID_T tbl_lock_manual_angle_on_wakeup(VOID_T)
+{
+    s_manual_wake_gate = TRUE;
+}
 
 // 手动操作认可阈值：以"手动实测最大行程"的一半为准(下限 120)。
 // 不能用标定行程来折算——实测同一台锁：标定值 4194，而手动一次只有约 300，
@@ -542,6 +564,25 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         // 起转 + 静止3.5s结算"，那个阈值实际是400°/s，手动拧根本达不到。
         INT32_T manual_delta = angle_cal - s_manual_last_angle;
         s_manual_last_angle = angle_cal;
+
+        // 唤醒后的第一拍：先看 4 路 ADC 原始值的绝对变化量。
+        // 只在噪声范围内(1~2 LSB，解算约 8~18 度)说明刚才的跳变只是重新采样，
+        // 不是真的在拧，直接丢掉这一拍，避免误触发 wakeup_handler + 800ms 快采样。
+        if (s_manual_wake_gate) {
+            INT32_T raw_diff;
+
+            s_manual_wake_gate = FALSE;
+            raw_diff = angle_raw_abs_diff_sum(s_manual_sleep_raw);
+            if (raw_diff <= MANUAL_ANGLE_WAKE_RAW_NOISE) {
+                tbl_lock_log_info("manual ignore after wakeup, raw_diff[%d] delta[%d]", raw_diff, manual_delta);
+                if (s_manual_active == FALSE) {
+                    motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
+                    return;
+                }
+            } else {
+                tbl_lock_log_info("manual wakeup adc changed raw_diff[%d], keep detecting", raw_diff);
+            }
+        }
 
         if (s_manual_active == FALSE) {
             // 宽限期倒计时：超时则丢弃"续累积"基准

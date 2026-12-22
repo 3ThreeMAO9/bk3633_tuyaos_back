@@ -192,6 +192,8 @@ OPERATE_RET lp_mgr_enter_sleep_prepare_handler(VOID_T)//
     // 休眠前再采一次角度并打印原始ADC，用于和唤醒后的采样对比(判断是否漂移/台阶)
     (VOID_T)tdl_angle_adc_ops.get_angle_vol();
     angle_dump_raw("sleep-before");
+    // 记录休眠前的4路ADC快照，唤醒后用它判断角度跳变是量化噪声还是真的被拧动
+    tbl_lock_manual_angle_on_sleep();
     tuya_pm_log("sleep prepare: motor[%d] manual[%d] adv[%d] conn[%d]", 
                 tdl_motor_ops.get_speed(), tbl_lock_manual_angle_active(),
                 tal_ble_advertising_is_started(), tal_ble_conn_num_get());
@@ -240,6 +242,8 @@ OPERATE_RET lp_mgr_exit_sleep_prepare_handler(VOID_T)//
     extern VOID_T angle_dump_raw(const CHAR_T *tag);
     (VOID_T)tdl_angle_adc_ops.get_angle_vol();
     angle_dump_raw("sleep-after");
+    // 唤醒第一拍启用ADC变化量门槛，过滤重新采样产生的 8~18 度假跳变
+    tbl_lock_manual_angle_on_wakeup();
     tuya_pm_log("==> lp mgr exit sleep");
     return OPRT_OK;
 }
