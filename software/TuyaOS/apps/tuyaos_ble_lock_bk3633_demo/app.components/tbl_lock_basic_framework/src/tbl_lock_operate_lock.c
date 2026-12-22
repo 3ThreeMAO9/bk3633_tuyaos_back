@@ -288,13 +288,16 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 // 反方向，表现为"角度不连续/行程来回跳"。手拧 900° 锁体传感器约 3600°，快速拧时
 // 传感器转速可达 4000°/s 以上，所以动作期间必须 20ms 采样。
 // 关键：空闲轮询周期直接决定静态功耗——每触发一次都会唤醒 CPU 并走一遍
-// exit_sleep(灯光/蜂鸣器/看门狗/ADC 重新初始化)，100ms 轮询实测会让设备一直醒着。
-// 所以空闲用 500ms(与广播周期一致，基本不增加唤醒次数)，一旦发现位移立刻切 50ms 确认。
-#define MANUAL_ANGLE_IDLE_PERIOD_MS     (500)   //!< 空闲轮询周期(省电优先，与500ms广播对齐)
+// exit_sleep(灯光/蜂鸣器/看门狗/ADC 重新初始化)，周期越短静态电流越高。
+// 这里沿用改造前的 1000ms，一旦发现位移立刻切 50ms 确认、20ms 累积。
+#define MANUAL_ANGLE_IDLE_PERIOD_MS     (1000)  //!< 空闲轮询周期(与改造前一致，实测该周期下静态电流正常)
+// 排查开关：置 0 时空闲期完全停掉角度采样，用于确认"不休眠"是否由本定时器引起。
+// 置 0 后休眠中手动开关锁将无法被识别(仅用于对比功耗)。
+#define MANUAL_ANGLE_DETECT_IDLE        (1)
 #define MANUAL_ANGLE_CONFIRM_PERIOD_MS  (50)    //!< 发现候选位移后的确认采样周期
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 确认动作后的采样周期
 #define MANUAL_ANGLE_START_DELTA        (5)     //!< 单拍位移超过该值判为起转候选(度)
-#define MANUAL_ANGLE_CONFIRM_DELTA      (3)     //!< 第二拍同方向位移超过该值才确认真的在拧(度)
+#define MANUAL_ANGLE_CONFIRM_CNT        (3)     //!< 连续同方向位移拍数达到该值才确认真的在拧
 #define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
 #define MANUAL_ANGLE_RUN_MAX_CNT        (250)   //!< 单次动作最长采样拍数(250*20ms=5s)，强制结算
 #define MANUAL_ANGLE_RESUME_TTL         (3)     //!< 结算后继续累积的宽限拍数(3*500ms=1.5s)
@@ -312,7 +315,8 @@ STATIC INT32_T s_manual_stroke_learn = 0;   //!< 手动实测最大行程，用�
 STATIC INT32_T s_manual_resume_peak = 0;    //!< 停顿后续累积的基准行程(带符号)
 STATIC UINT8_T s_manual_resume_ttl  = 0;    //!< 续累积剩余宽限拍数
 STATIC UINT16_T s_manual_run_cnt    = 0;    //!< 本次动作已采样拍数(强制结算用)
-STATIC int8_t   s_manual_cand_dir   = 0;    //!< 起转候选方向(+1/-1)，连续两拍同向才启动
+STATIC int8_t   s_manual_cand_dir   = 0;    //!< 起转候选方向(+1/-1)
+STATIC UINT8_T  s_manual_cand_cnt   = 0;    //!< 连续同方向候选拍数
 uint8_t cal_motor_step = 0;
 static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
@@ -561,18 +565,23 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
             if (s_manual_cooldown > 0) {
                 s_manual_cooldown--;
                 s_manual_cand_dir = 0;
+                s_manual_cand_cnt = 0;
             } else if (manual_dir != 0) {
-#if (configSUPORT_SLEEP_MODE)
-                // 休眠中被拧：立刻彻底唤醒。休眠时采样很稀，不先唤醒会在确认阶段丢掉大半行程，
-                // 表现出来就是"醒着能识别、休眠后转同样角度却不够阈值"。
-                if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
-                    dev_lp_mgr_ops.wakeup_handler(TRUE);
+                // 连续 3 拍同方向位移才确认真的在拧。只用 2 拍不够：
+                // 休眠唤醒后 ADC 重新初始化会产生"台阶+回稳"两拍跳变，2 拍会被误判成手动，
+                // 结果又触发 wakeup_handler → 20ms 采样，设备就一直醒着(表现为"不休眠")。
+                if (s_manual_cand_dir == manual_dir) {
+                    if (s_manual_cand_cnt < 0xFF) {
+                        s_manual_cand_cnt++;
+                    }
+                } else {
+                    s_manual_cand_dir = manual_dir;
+                    s_manual_cand_cnt = 1;
                 }
-#endif
-                // 需要连续两拍同方向的位移才认为真的在拧：单拍跳变(ADC 噪声/唤醒台阶)不启动会话
-                if ((s_manual_cand_dir == manual_dir) &&
-                    (((manual_delta < 0) ? -manual_delta : manual_delta) >= MANUAL_ANGLE_CONFIRM_DELTA)) {
+
+                if (s_manual_cand_cnt >= MANUAL_ANGLE_CONFIRM_CNT) {
                     s_manual_cand_dir = 0;
+                    s_manual_cand_cnt = 0;
                     // 认为开始手动操作，切换为快采样去解算方向/行程
                     s_manual_active = TRUE;
                     // 若上一次是"行程偏小"的结算，且这次方向相同且还在宽限期内，
@@ -599,18 +608,23 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                     }
 #endif
                 } else {
-                    // 只有一拍位移，先记为候选；立刻切 50ms 加速采样，下一拍同方向且仍有位移才确认开始
-                    s_manual_cand_dir = manual_dir;
+                    // 还没凑够连续确认拍数：保持 50ms 快速采样继续确认
                     motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_CONFIRM_PERIOD_MS);
                     return;
                 }
             } else {
                 s_manual_cand_dir = 0;
+                s_manual_cand_cnt = 0;
             }
 
             if (s_manual_active == FALSE) {
-                // 空闲：慢速轮询，既能在休眠唤醒窗口(500ms广播/60sRTC)里发现转动，又不会长期占用CPU
+#if (MANUAL_ANGLE_DETECT_IDLE)
+                // 空闲：慢速轮询，既能在休眠唤醒窗口里发现转动，又不会长期占用CPU
                 motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
+#else
+                // 排查用：完全停掉空闲采样，让设备彻底进深睡
+                motor_rotate_measure_mag_angle_timer_stop();
+#endif
                 return;
             } else {
                 // 刚判定开始：丢掉这一拍(休眠唤醒后的首个采样可能是跨越式跳变)，
