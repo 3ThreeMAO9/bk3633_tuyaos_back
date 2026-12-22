@@ -616,12 +616,6 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                 s_manual_resume_ttl  = 0;
                 s_manual_stop_cnt = 0;
                 tbl_lock_log_info("manual start, angle[%d] delta[%d]", angle_cal, manual_delta);
-#if (configSUPORT_SLEEP_MODE)
-                // 休眠中检测到手动转动，立刻彻底唤醒(恢复外设/广播/看门狗)
-                if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
-                    dev_lp_mgr_ops.wakeup_handler(TRUE);
-                }
-#endif
             }
 
             if (s_manual_active == FALSE) {
@@ -708,6 +702,12 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
 
         if(lock_state != lock_state_last)
         {
+#if (configSUPORT_SLEEP_MODE)
+            // 休眠中检测到手动转动，立刻彻底唤醒(恢复外设/广播/看门狗)
+            if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
+                dev_lp_mgr_ops.wakeup_handler(TRUE);
+            }
+#endif
             if(lock_state == 1)
             {
                 interactive_user_auth_success(NULL,NULL);
