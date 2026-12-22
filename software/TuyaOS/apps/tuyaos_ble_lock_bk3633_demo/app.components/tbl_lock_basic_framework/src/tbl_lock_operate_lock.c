@@ -344,31 +344,67 @@ STATIC INT32_T motor_cal_near_travel(VOID_T)
     return (tol < MOTOR_CAL_NEAR_TRAVEL) ? MOTOR_CAL_NEAR_TRAVEL : tol;
 }
 
+// 关锁最小行程：不同锁体手拧行程不同(90°/540°/900°)，传感器按 4:1 跟随，
+// 对应 1 圈/6 圈/10 圈(360°/2160°/3600°)。关锁行程低于该值就会停在半程、锁关不到位。
+#define MOTOR_BODY_90_TRAVEL            (360)
+#define MOTOR_BODY_540_TRAVEL           (2160)
+#define MOTOR_BODY_900_TRAVEL           (3600)
+// 按标定行程推断锁体类型：标定值含堵转超程，实测 90°锁体≈800、900°锁体≈4200
+#define MOTOR_BODY_CLASS_1_LIMIT        (1500)  //!< 低于该值按 90°锁体
+#define MOTOR_BODY_CLASS_2_LIMIT        (3000)  //!< 低于该值按 540°锁体，否则 900°锁体
+
+// 取本机锁体的关锁最小行程(按标定值所在区间推断)
+STATIC INT32_T motor_body_min_travel(VOID_T)
+{
+    INT32_T open_ang  = abs(moto_drv_paras.angle_open);
+    INT32_T close_ang = abs(moto_drv_paras.angle_close);
+    INT32_T cal = (open_ang > close_ang) ? open_ang : close_ang;
+
+    if (cal <= 0) {
+        return 0;   // 未标定，不做下限约束
+    }
+
+    if (cal < MOTOR_BODY_CLASS_1_LIMIT) {
+        return MOTOR_BODY_90_TRAVEL;
+    }
+
+    if (cal < MOTOR_BODY_CLASS_2_LIMIT) {
+        return MOTOR_BODY_540_TRAVEL;
+    }
+
+    return MOTOR_BODY_900_TRAVEL;
+}
+
 // 关锁目标学习值(度，绝对值)：0 表示还没初始化
 STATIC INT32_T s_close_angle_learn = 0;
 
-// 取关锁目标行程：未学习时先用标定值按堵转系数折算，之后由手动关锁持续修正
+// 取关锁目标行程：未学习时先用标定值按堵转系数折算，之后由手动关锁持续修正。
+// 任何情况下都不得低于本机锁体的最小行程(90°/540°/900° 分别为 360/2160/3600)。
 STATIC INT32_T motor_close_angle_target(VOID_T)
 {
     INT32_T cal = 0;
+    INT32_T min_travel = motor_body_min_travel();
 
-    if (s_close_angle_learn > 0) {
-        return s_close_angle_learn;
+    if (s_close_angle_learn <= 0) {
+        cal = abs(moto_drv_paras.angle_close);
+        if (cal < MOTOR_ANGLE_REACH_MIN_TARGET) {
+            return 0;
+        }
+
+        s_close_angle_learn = cal / MOTOR_CLOSE_STALL_RATIO;
+        tbl_lock_log_info("close angle seed[%d] from cal[%d]", s_close_angle_learn, cal);
     }
 
-    cal = abs(moto_drv_paras.angle_close);
-    if (cal < MOTOR_ANGLE_REACH_MIN_TARGET) {
-        return 0;
-    }
-
-    s_close_angle_learn = cal / MOTOR_CLOSE_STALL_RATIO;
     if (s_close_angle_learn < MOTOR_CLOSE_ANGLE_MIN) {
         s_close_angle_learn = MOTOR_CLOSE_ANGLE_MIN;
     }
     if (s_close_angle_learn > MOTOR_STROKE_MAX) {
         s_close_angle_learn = MOTOR_STROKE_MAX;
     }
-    tbl_lock_log_info("close angle seed[%d] from cal[%d]", s_close_angle_learn, cal);
+    // 低于锁体最小行程会停在半程，锁关不到位
+    if (s_close_angle_learn < min_travel) {
+        s_close_angle_learn = min_travel;
+    }
 
     return s_close_angle_learn;
 }
@@ -408,6 +444,10 @@ STATIC VOID_T motor_close_angle_learn_update(INT32_T observed)
     if (s_close_angle_learn < MOTOR_CLOSE_ANGLE_MIN) {
         s_close_angle_learn = MOTOR_CLOSE_ANGLE_MIN;
     }
+    // 手动样本可能只转了半程(尤其 540°/900° 锁体)，学习值不能低于锁体最小行程
+    if (s_close_angle_learn < motor_body_min_travel()) {
+        s_close_angle_learn = motor_body_min_travel();
+    }
     tbl_lock_log_info("close angle learn[%d] obs[%d]", s_close_angle_learn, observed);
 }
 
@@ -417,7 +457,8 @@ STATIC VOID_T motor_close_angle_learn_reset(VOID_T)
     s_close_angle_learn = 0;
 }
 
-// 关锁到位判定：目标取学习值，方向跟随标定的 angle_close 符号。
+// 关锁到位判定：只按"行程"判断，方向完全由 APP 下发的方向决定(见 motor_rotate_start)，
+// 校准只提供"走了多远"以及锁体类型(90°/540°/900°)。
 // 未标定时返回 FALSE，交给时长/堵转兜底。开锁不走这里——开锁必须靠堵转顶到机械末端。
 STATIC BOOL_T motor_close_angle_reached(INT32_T angle_cal)
 {
