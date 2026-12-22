@@ -295,9 +295,10 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 #define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期(省电优先)
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
 #define MANUAL_ANGLE_START_DELTA        (8)     //!< 单拍位移超过该值判为开始手动操作(度)
-#define MANUAL_ANGLE_STOP_DELTA         (3)     //!< 单拍位移小于该值视为静止(度)
 #define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
+#define MANUAL_ANGLE_RUN_MAX_CNT        (250)   //!< 单次动作最长采样拍数(250*20ms=5s)，强制结算
 #define MANUAL_ANGLE_RESUME_TTL         (15)    //!< 结算后继续累积的宽限拍数(15*100ms=1.5s)
+#define MANUAL_ANGLE_RESUME_DELTA       (20)    //!< 续累积所需的最小位移，比首次起转更严，滤掉静止跳变
 #define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (3)     //!< 结算后的冷却拍数(约300ms，允许快速来回开关)
 
@@ -310,6 +311,7 @@ STATIC UINT8_T s_manual_cooldown = 0;
 STATIC INT32_T s_manual_stroke_learn = 0;   //!< 手动实测最大行程，用于自适应认可阈值
 STATIC INT32_T s_manual_resume_peak = 0;    //!< 停顿后续累积的基准行程(带符号)
 STATIC UINT8_T s_manual_resume_ttl  = 0;    //!< 续累积剩余宽限拍数
+STATIC UINT16_T s_manual_run_cnt    = 0;    //!< 本次动作已采样拍数(强制结算用)
 uint8_t cal_motor_step = 0;
 static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
@@ -515,7 +517,8 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                 // 若上一次是"行程偏小"的结算，且这次方向相同且还在宽限期内，
                 // 认为只是中途停顿，接着上次的行程继续累加，而不是从0重算
                 if ((s_manual_resume_peak != 0) && (s_manual_resume_ttl > 0) &&
-                    ((s_manual_resume_peak > 0) == (manual_delta > 0))) {
+                    ((s_manual_resume_peak > 0) == (manual_delta > 0)) &&
+                    (((manual_delta < 0) ? -manual_delta : manual_delta) >= MANUAL_ANGLE_RESUME_DELTA)) {
                     s_manual_travel = s_manual_resume_peak;
                     s_manual_peak   = s_manual_resume_peak;
                     tbl_lock_log_info("manual resume, travel[%d]", s_manual_travel);
@@ -526,6 +529,7 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                 s_manual_resume_peak = 0;
                 s_manual_resume_ttl  = 0;
                 s_manual_stop_cnt = 0;
+                s_manual_run_cnt  = 0;
                 tbl_lock_log_info("manual start, angle[%d] delta[%d]", angle_cal, manual_delta);
 #if (configSUPORT_SLEEP_MODE)
                 // 休眠中检测到手动转动，立刻彻底唤醒(恢复外设/广播/看门狗)
@@ -550,20 +554,26 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_RUN_PERIOD_MS);
 
         s_manual_travel += manual_delta;
+        s_manual_run_cnt++;
+
         // 记录峰值：旋钮常常会回弹/回位，结束时净行程可能接近0，必须按峰值方向判断
+        BOOL_T new_peak = FALSE;
         if (((s_manual_travel < 0) ? -s_manual_travel : s_manual_travel) >
             ((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak)) {
             s_manual_peak = s_manual_travel;
+            new_peak = TRUE;
         }
-        if ((manual_delta < MANUAL_ANGLE_STOP_DELTA) && (manual_delta > -MANUAL_ANGLE_STOP_DELTA)) {
-            if (s_manual_stop_cnt < 0xFF) {
-                s_manual_stop_cnt++;
-            }
-        } else {
+
+        // 只有"刷新峰值"才算有进展。静止时偶发的跳变(实测会突然跳 35°)不能参与静止计时，
+        // 否则动作永远不结算，20ms 快采样一直跑，设备就再也不休眠了。
+        if (new_peak) {
             s_manual_stop_cnt = 0;
+        } else if (s_manual_stop_cnt < 0xFF) {
+            s_manual_stop_cnt++;
         }
 
         if ((s_manual_stop_cnt < MANUAL_ANGLE_STOP_CNT) &&
+            (s_manual_run_cnt < MANUAL_ANGLE_RUN_MAX_CNT) &&
             (((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak) < MOTOR_STROKE_MAX)) {
             tbl_lock_log_info("manual turning, travel[%d] peak[%d] delta[%d]", s_manual_travel, s_manual_peak, manual_delta);
             return;
