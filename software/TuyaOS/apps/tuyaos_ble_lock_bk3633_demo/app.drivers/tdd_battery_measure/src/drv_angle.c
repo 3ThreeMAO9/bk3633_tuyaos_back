@@ -607,6 +607,19 @@ int32_t get_motor_current_flit(void)
     return g_angle_handle.current_filt;
 }
 /**
+ * @brief 打印最近一次角度采样的原始ADC与解算结果，用于对比休眠前后的差异
+ * @param tag 标识(如 sleep-before / sleep-after)
+ */
+void angle_dump_raw(const char *tag)
+{
+    AngleHandle_t *h = &g_angle_handle;
+
+    TDD_VBAT_LOGE("%s raw[%d][%d][%d][%d] cont_q14[%d] mod_q14[%d] init[%d]",
+                  (tag != NULL) ? tag : "angle",
+                  h->adc_raw[0], h->adc_raw[1], h->adc_raw[2], h->adc_raw[3],
+                  h->angle_cont_q14, h->angle_mod_q14, h->init_flag);
+}
+/**
  * @brief 获取业务数据(全部Q14定点)
  * @param out_mod_q14 输出单圈角度Q14 [0 ~ 360*Q14_SCALE]
  * @param out_cont_q14 输出滤波后连续角度Q14

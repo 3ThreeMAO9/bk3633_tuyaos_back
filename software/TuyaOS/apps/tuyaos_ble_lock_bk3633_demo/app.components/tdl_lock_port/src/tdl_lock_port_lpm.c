@@ -12,6 +12,8 @@
 #include "tdl_lock_port_core.h"
 #include "tal_sleep.h"
 #include "tal_watchdog.h"
+#include "tal_system.h"
+#include "tal_bluetooth.h"
 
 #if (configSUPORT_SLEEP_MODE)
 
@@ -41,6 +43,10 @@ STATIC lp_mgr_param_t lp_mgr_param = LP_MGR_DEFAULT_PARAM;
 STATIC TIMER_ID enter_sleep_timer_id = NULL;
 STATIC TIMER_ID sleep_mode_feed_dog_timer_id = NULL;
 
+// 排查用：记录进入休眠的时刻，唤醒时打印实际睡了多久
+STATIC UINT32_T lp_mgr_sleep_enter_ms = 0;
+STATIC UINT32_T lp_mgr_wakeup_cnt      = 0;
+
 /***********************************************************************
  ********************* function ****************************************
  **********************************************************************/
@@ -62,6 +68,9 @@ STATIC OPERATE_RET __enter_sleep(VOID_T)
     LP_MGR_LOGD("==> lp mgr sleep");
 
     lp_mgr_enter_sleep_state = TRUE;
+    lp_mgr_sleep_enter_ms = (UINT32_T)tal_system_get_millisecond();
+    LP_MGR_LOGI("--> enter sleep, ts[%d] adv_started[%d] conn[%d]",
+                lp_mgr_sleep_enter_ms, tal_ble_advertising_is_started(), tal_ble_conn_num_get());
 
     //! system in sleep mode, if needn't feed wdt, stop it
     if (!lp_mgr_param.need_sleep_mode_feed_wdt) {
@@ -83,6 +92,7 @@ STATIC VOID_T enter_sleep_timeout_callback(TIMER_ID timer_id, VOID_T *arg)
     (VOID_T)(timer_id);
 
     if (lp_mgr_sleep_funcion_stu == FALSE) {
+        LP_MGR_LOGI("sleep tick: disabled by app");
         lp_mgr_set_enter_sleep_ticks(lp_mgr_param.not_allowed_wait_period);
         return;
     }
@@ -184,6 +194,15 @@ TUYA_WEAK_ATTRIBUTE OPERATE_RET lp_mgr_init(lp_mgr_param_t *param)
 
 TUYA_WEAK_ATTRIBUTE OPERATE_RET lp_mgr_wakeup_handler(BOOL_T is_irq_context_env)
 {
+    UINT32_T now_ms = (UINT32_T)tal_system_get_millisecond();
+
+    // 打印唤醒来源信息：irq=1 表示中断上下文(按键/GPIO/ADC等外部中断)触发，
+    // irq=0 表示业务主动唤醒；slept 是本次实际休眠时长
+    LP_MGR_LOGI("<-- wakeup req, irq[%d] sleeping[%d] ts[%d] slept[%d]ms cnt[%d] conn[%d]",
+                is_irq_context_env, lp_mgr_enter_sleep_state, now_ms,
+                (lp_mgr_sleep_enter_ms ? (now_ms - lp_mgr_sleep_enter_ms) : 0),
+                ++lp_mgr_wakeup_cnt, tal_ble_conn_num_get());
+
     if (lp_mgr_enter_sleep_state) {
         lp_mgr_enter_sleep_state = FALSE;
         tal_cpu_force_wakeup();
@@ -231,7 +250,7 @@ STATIC INT32_T lp_mgr_sched_event_send(INT32_T sched_event)
 STATIC VOID_T lp_mgr_sched_event_handler(INT32_T evt_id, VOID_T *data)
 {
     if (evt_id == PM_MGR_WAKEUP_EVENT) {
-        LP_MGR_LOGD("==> lp mgr wakeup");
+        LP_MGR_LOGD("==> lp mgr wakeup, evt[%d] ts[%d]", evt_id, tal_system_get_millisecond());
 
         //!< systerm wakeup, restart wdt
         if (!lp_mgr_param.need_sleep_mode_feed_wdt) {

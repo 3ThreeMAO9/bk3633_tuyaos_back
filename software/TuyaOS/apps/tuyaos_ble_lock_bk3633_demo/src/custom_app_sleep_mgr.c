@@ -184,10 +184,17 @@ BOOL_T lp_mgr_sleep_allowed_check(VOID_T)
 extern VOID_T motor_rotate_measure_mag_angle_timer_reset(UINT32_T ticks);
 OPERATE_RET lp_mgr_enter_sleep_prepare_handler(VOID_T)//
 {
+    extern VOID_T angle_dump_raw(const CHAR_T *tag);
     // tdd_nfc_exit_lpcd_mode();
 
     // !< The system will enter sleep mode after this function called.
     // !< user needs to shut down peripherals to reduce power consumption.
+    // 休眠前再采一次角度并打印原始ADC，用于和唤醒后的采样对比(判断是否漂移/台阶)
+    (VOID_T)tdl_angle_adc_ops.get_angle_vol();
+    angle_dump_raw("sleep-before");
+    tuya_pm_log("sleep prepare: motor[%d] manual[%d] adv[%d] conn[%d]", 
+                tdl_motor_ops.get_speed(), tbl_lock_manual_angle_active(),
+                tal_ble_advertising_is_started(), tal_ble_conn_num_get());
 #if (!DEV_ROLE_AS_FITTING)
     tdl_motor_ops.sleep();
 #endif
@@ -229,6 +236,10 @@ OPERATE_RET lp_mgr_exit_sleep_prepare_handler(VOID_T)//
 #endif
 
     // add other driver wakeup port ...
+    // 唤醒后立刻采一次角度并打印原始ADC，与 sleep-before 对比
+    extern VOID_T angle_dump_raw(const CHAR_T *tag);
+    (VOID_T)tdl_angle_adc_ops.get_angle_vol();
+    angle_dump_raw("sleep-after");
     tuya_pm_log("==> lp mgr exit sleep");
     return OPRT_OK;
 }
