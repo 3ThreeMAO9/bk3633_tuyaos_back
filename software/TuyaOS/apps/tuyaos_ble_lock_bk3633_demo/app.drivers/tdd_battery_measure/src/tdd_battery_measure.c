@@ -185,7 +185,13 @@ INT16_T tdd_get_angle_vol(VOID_T)
 {
     INT16_T vol = 0;
     INT32_T result[5]={0};
-    tdd_angle_adc_drv_init(NULL);
+    // ADC引脚/偏置配置只需一次：每次重复adc_init(5路)白白增加CPU工作时间，
+    // 100ms轮询下拉高平均电流。用static flag跳过重复初始化。
+    static BOOL_T s_adc_inited = FALSE;
+    if (!s_adc_inited) {
+        tdd_angle_adc_drv_init(NULL);
+        s_adc_inited = TRUE;
+    }
     result[1] = adc_get_value(ANGLE_X_N_ADC_CHANNEL, 1);
     result[0] = adc_get_value(ANGLE_X_P_ADC_CHANNEL, 1);
     result[2] = adc_get_value(ANGLE_Y_P_ADC_CHANNEL, 1);
@@ -196,11 +202,13 @@ INT16_T tdd_get_angle_vol(VOID_T)
         result[4] = adc_get_value(4, 1) - vol_result2;
         result[4] = result[4]*k*0.001f;//20mv 是1A
     }
-        
+
     extern int32_t timer_50ms_angle_task(INT32_T *result);
     vol = timer_50ms_angle_task(result);
-		
-    //tdd_angle_adc_drv_deinit();
+
+    // 采样完立刻关断ADC模拟偏置：否则100ms轮询下偏置持续开着漏电。
+    // 只关偏置不改GPIO(保持FLOAT浮空)，下次adc_init会重新开偏置。
+    SYS_REG0X3_POWER |= (1<<POS_SYS_REG0X3_SADC_PWD);
     return vol;
 }
 
