@@ -499,10 +499,10 @@ STATIC BOOL_T motor_close_angle_reached(INT32_T angle_cal)
     }
 
     // 容差随行程缩放：短行程锁体用小容差，长行程锁体(540°/900°)用大容差
-    tol = target / MOTOR_CLOSE_ANGLE_TOL_DIV;
-    if (tol < MOTOR_CLOSE_ANGLE_TOL_MIN) {
-        tol = MOTOR_CLOSE_ANGLE_TOL_MIN;
-    }
+    // tol = target / MOTOR_CLOSE_ANGLE_TOL_DIV;
+    // if (tol < MOTOR_CLOSE_ANGLE_TOL_MIN) {
+    //     tol = MOTOR_CLOSE_ANGLE_TOL_MIN;
+    // }
 
     if (moto_drv_paras.angle_close > 0) {
         return (angle_cal >= (target - tol));
