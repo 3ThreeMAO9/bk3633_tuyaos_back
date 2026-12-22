@@ -286,22 +286,18 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 // 手动开关锁检测参数（空闲轮询 + 动作期间快采样）
 // 采样周期的上限由"解卷绕"决定：drv_angle 只能识别单拍 <180° 的转动，超过就会卷到
 // 反方向，表现为"角度不连续/行程来回跳"。手拧 900° 锁体传感器约 3600°，快速拧时
-// 传感器转速可达 4000°/s 以上，所以动作期间必须 20ms 采样。
-// 关键：空闲轮询周期直接决定静态功耗——每触发一次都会唤醒 CPU 并走一遍
-// exit_sleep(灯光/蜂鸣器/看门狗/ADC 重新初始化)，周期越短静态电流越高。
-// 这里沿用改造前的 1000ms，一旦发现位移立刻切 50ms 确认、20ms 累积。
-#define MANUAL_ANGLE_IDLE_PERIOD_MS     (500)   //!< 空闲轮询周期(与500ms广播对齐，避免额外唤醒)
-// 排查开关：置 0 时空闲期完全停掉角度采样，用于确认"不休眠"是否由本定时器引起。
-// 置 0 后休眠中手动开关锁将无法被识别(仅用于对比功耗)。
-#define MANUAL_ANGLE_DETECT_IDLE        (1)
-#define MANUAL_ANGLE_CONFIRM_PERIOD_MS  (50)    //!< 发现候选位移后的确认采样周期
-#define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 确认动作后的采样周期
-#define MANUAL_ANGLE_START_DELTA        (5)     //!< 单拍位移超过该值判为起转候选(度)
-#define MANUAL_ANGLE_CONFIRM_TRAVEL     (20)    //!< 候选期间累计同向位移达到该值才确认真的在拧(度)
+// 传感器转速可达 4000°/s 以上：
+//   动作期间 20ms → 单拍 ~80°，安全(这是修好长行程锁体的关键)；
+//   空闲 100ms    → 单拍可能 >180°(会失步)，但只影响"起手第一拍"，该拍已被丢弃，
+//                   随后立即切到 20ms 快采样，不会影响行程累积；
+//   空闲另保持 100ms 是为了省电：每次采样都要初始化 ADC+读 5 路+算 atan2，
+//   实测占空比不小，改成 50ms 会明显抬高静态电流。
+#define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期(省电优先)
+#define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
+#define MANUAL_ANGLE_START_DELTA        (8)     //!< 单拍位移超过该值判为开始手动操作(度)
+#define MANUAL_ANGLE_STOP_DELTA         (3)     //!< 单拍位移小于该值视为静止(度)
 #define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
-#define MANUAL_ANGLE_RUN_MAX_CNT        (250)   //!< 单次动作最长采样拍数(250*20ms=5s)，强制结算
-#define MANUAL_ANGLE_RESUME_TTL         (3)     //!< 结算后继续累积的宽限拍数(3*500ms=1.5s)
-#define MANUAL_ANGLE_RESUME_DELTA       (20)    //!< 续累积所需的最小位移，比首次起转更严，滤掉静止跳变
+#define MANUAL_ANGLE_RESUME_TTL         (15)    //!< 结算后继续累积的宽限拍数(15*100ms=1.5s)
 #define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (3)     //!< 结算后的冷却拍数(约300ms，允许快速来回开关)
 
@@ -314,16 +310,13 @@ STATIC UINT8_T s_manual_cooldown = 0;
 STATIC INT32_T s_manual_stroke_learn = 0;   //!< 手动实测最大行程，用于自适应认可阈值
 STATIC INT32_T s_manual_resume_peak = 0;    //!< 停顿后续累积的基准行程(带符号)
 STATIC UINT8_T s_manual_resume_ttl  = 0;    //!< 续累积剩余宽限拍数
-STATIC UINT16_T s_manual_run_cnt    = 0;    //!< 本次动作已采样拍数(强制结算用)
-STATIC int8_t   s_manual_cand_dir   = 0;    //!< 起转候选方向(+1/-1)
-STATIC INT32_T  s_manual_cand_travel = 0;   //!< 候选期间的累计同向位移
 uint8_t cal_motor_step = 0;
 static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
 extern int32_t get_ang_vel_flit(void);
 extern void angle_reset_continuous(void);
 
-// 手动操作认可阈值：以"手动实测最大行程"的 1/3 为准(下限 120)。
+// 手动操作认可阈值：以"手动实测最大行程"的一半为准(下限 120)。
 // 不能用标定行程来折算——实测同一台锁：标定值 4194，而手动一次只有约 300，
 // 两者比例随机械结构差异极大(90°锁体标定769/手动390，900°锁体标定4194/手动300)。
 STATIC INT32_T motor_manual_accept_travel(VOID_T)
@@ -331,9 +324,7 @@ STATIC INT32_T motor_manual_accept_travel(VOID_T)
     INT32_T accept = 0;
 
     if (s_manual_stroke_learn > 0) {
-        // 取 1/3 而不是 1/2：休眠中被拧时，起手那部分行程可能因采样稀疏而丢失，
-        // 阈值过高会出现"醒着能识别、休眠后转同样角度却不够阈值"
-        accept = s_manual_stroke_learn / 3;
+        accept = s_manual_stroke_learn / 2;
     }
 
     return (accept < MANUAL_ANGLE_SETTLE_TRAVEL_MIN) ? MANUAL_ANGLE_SETTLE_TRAVEL_MIN : accept;
@@ -546,15 +537,7 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         // 传感器行程约为 2160°/3600°。手动拧必须靠"位移"判断，不能用原来的"角速度>20
         // 起转 + 静止3.5s结算"，那个阈值实际是400°/s，手动拧根本达不到。
         INT32_T manual_delta = angle_cal - s_manual_last_angle;
-        int8_t  manual_dir = 0;
         s_manual_last_angle = angle_cal;
-
-        if ((manual_delta >= MANUAL_ANGLE_START_DELTA) || (manual_delta <= -MANUAL_ANGLE_START_DELTA)) {
-            manual_dir = (manual_delta > 0) ? 1 : -1;
-        } else if ((s_manual_cand_dir != 0) && (manual_delta != 0)) {
-            // 候选确认期间放宽：只要还有同向的微小位移就继续确认，避免慢速手拧因单拍不足 5° 中断
-            manual_dir = s_manual_cand_dir;
-        }
 
         if (s_manual_active == FALSE) {
             // 宽限期倒计时：超时则丢弃"续累积"基准
@@ -567,68 +550,35 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
 
             if (s_manual_cooldown > 0) {
                 s_manual_cooldown--;
-                s_manual_cand_dir = 0;
-                s_manual_cand_travel = 0;
-            } else if (manual_dir != 0) {
-                // 用"累计同向位移 ≥20°"确认，而不是"连续N拍每拍≥5°"：
-                // 慢速手拧单拍可能只有 3~4°，按拍数判定会中断，表现为"拧了没反应/行程很小"。
-                // 同时累计量也天然过滤 ADC 唤醒台阶(台阶后回稳，累计会回落到 0 附近)。
-                if (s_manual_cand_dir == manual_dir) {
-                    s_manual_cand_travel += manual_delta;
+            } else if ((manual_delta >= MANUAL_ANGLE_START_DELTA) || (manual_delta <= -MANUAL_ANGLE_START_DELTA)) {
+                // 有位移即认为开始手动操作，切换为快采样去解算方向/行程
+                s_manual_active = TRUE;
+                // 若上一次是"行程偏小"的结算，且这次方向相同且还在宽限期内，
+                // 认为只是中途停顿，接着上次的行程继续累加，而不是从0重算
+                if ((s_manual_resume_peak != 0) && (s_manual_resume_ttl > 0) &&
+                    ((s_manual_resume_peak > 0) == (manual_delta > 0))) {
+                    s_manual_travel = s_manual_resume_peak;
+                    s_manual_peak   = s_manual_resume_peak;
+                    tbl_lock_log_info("manual resume, travel[%d]", s_manual_travel);
                 } else {
-                    s_manual_cand_dir = manual_dir;
-                    s_manual_cand_travel = manual_delta;
+                    s_manual_travel = 0;
+                    s_manual_peak   = 0;
                 }
-
-                if ((s_manual_cand_travel >= MANUAL_ANGLE_CONFIRM_TRAVEL) ||
-                    (s_manual_cand_travel <= -MANUAL_ANGLE_CONFIRM_TRAVEL)) {
-                    INT32_T confirm_travel = s_manual_cand_travel;
-                    s_manual_cand_dir = 0;
-                    s_manual_cand_travel = 0;
-                    // 认为开始手动操作，切换为快采样去解算方向/行程
-                    s_manual_active = TRUE;
-                    // 若上一次是"行程偏小"的结算，且这次方向相同且还在宽限期内，
-                    // 认为只是中途停顿，接着上次的行程继续累加，而不是从0重算
-                    if ((s_manual_resume_peak != 0) && (s_manual_resume_ttl > 0) &&
-                        ((s_manual_resume_peak > 0) == (confirm_travel > 0)) &&
-                        (((confirm_travel < 0) ? -confirm_travel : confirm_travel) >= MANUAL_ANGLE_RESUME_DELTA)) {
-                        s_manual_travel = s_manual_resume_peak;
-                        s_manual_peak   = s_manual_resume_peak;
-                        tbl_lock_log_info("manual resume, travel[%d]", s_manual_travel);
-                    } else {
-                        // 把确认阶段已经转过的位移带上，避免丢掉起手行程
-                        s_manual_travel = confirm_travel;
-                        s_manual_peak   = confirm_travel;
-                    }
-                    s_manual_resume_peak = 0;
-                    s_manual_resume_ttl  = 0;
-                    s_manual_stop_cnt = 0;
-                    s_manual_run_cnt  = 0;
-                    tbl_lock_log_info("manual start, angle[%d] travel[%d]", angle_cal, s_manual_travel);
+                s_manual_resume_peak = 0;
+                s_manual_resume_ttl  = 0;
+                s_manual_stop_cnt = 0;
+                tbl_lock_log_info("manual start, angle[%d] delta[%d]", angle_cal, manual_delta);
 #if (configSUPORT_SLEEP_MODE)
-                    // 休眠中检测到手动转动，立刻彻底唤醒(恢复外设/广播/看门狗)
-                    if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
-                        dev_lp_mgr_ops.wakeup_handler(TRUE);
-                    }
-#endif
-                } else {
-                    // 还没达到确认行程：保持 50ms 快速采样继续确认
-                    motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_CONFIRM_PERIOD_MS);
-                    return;
+                // 休眠中检测到手动转动，立刻彻底唤醒(恢复外设/广播/看门狗)
+                if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
+                    dev_lp_mgr_ops.wakeup_handler(TRUE);
                 }
-            } else {
-                s_manual_cand_dir = 0;
-                s_manual_cand_travel = 0;
+#endif
             }
 
             if (s_manual_active == FALSE) {
-#if (MANUAL_ANGLE_DETECT_IDLE)
-                // 空闲：慢速轮询，既能在休眠唤醒窗口里发现转动，又不会长期占用CPU
+                // 空闲：慢速轮询，既能在休眠唤醒窗口(500ms广播/60sRTC)里发现转动，又不会长期占用CPU
                 motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
-#else
-                // 排查用：完全停掉空闲采样，让设备彻底进深睡
-                motor_rotate_measure_mag_angle_timer_stop();
-#endif
                 return;
             } else {
                 // 刚判定开始：丢掉这一拍(休眠唤醒后的首个采样可能是跨越式跳变)，
@@ -641,26 +591,20 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_RUN_PERIOD_MS);
 
         s_manual_travel += manual_delta;
-        s_manual_run_cnt++;
-
         // 记录峰值：旋钮常常会回弹/回位，结束时净行程可能接近0，必须按峰值方向判断
-        BOOL_T new_peak = FALSE;
         if (((s_manual_travel < 0) ? -s_manual_travel : s_manual_travel) >
             ((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak)) {
             s_manual_peak = s_manual_travel;
-            new_peak = TRUE;
         }
-
-        // 只有"刷新峰值"才算有进展。静止时偶发的跳变(实测会突然跳 35°)不能参与静止计时，
-        // 否则动作永远不结算，20ms 快采样一直跑，设备就再也不休眠了。
-        if (new_peak) {
+        if ((manual_delta < MANUAL_ANGLE_STOP_DELTA) && (manual_delta > -MANUAL_ANGLE_STOP_DELTA)) {
+            if (s_manual_stop_cnt < 0xFF) {
+                s_manual_stop_cnt++;
+            }
+        } else {
             s_manual_stop_cnt = 0;
-        } else if (s_manual_stop_cnt < 0xFF) {
-            s_manual_stop_cnt++;
         }
 
         if ((s_manual_stop_cnt < MANUAL_ANGLE_STOP_CNT) &&
-            (s_manual_run_cnt < MANUAL_ANGLE_RUN_MAX_CNT) &&
             (((s_manual_peak < 0) ? -s_manual_peak : s_manual_peak) < MOTOR_STROKE_MAX)) {
             tbl_lock_log_info("manual turning, travel[%d] peak[%d] delta[%d]", s_manual_travel, s_manual_peak, manual_delta);
             return;
