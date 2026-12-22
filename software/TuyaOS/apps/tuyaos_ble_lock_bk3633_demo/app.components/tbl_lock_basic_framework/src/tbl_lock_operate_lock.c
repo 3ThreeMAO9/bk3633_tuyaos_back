@@ -296,7 +296,6 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
 #define MANUAL_ANGLE_START_DELTA        (5)     //!< 单拍位移超过该值判为起转候选(度)
 #define MANUAL_ANGLE_CONFIRM_DELTA      (3)     //!< 第二拍同方向位移超过该值才确认真的在拧(度)
-#define MANUAL_ANGLE_WAKE_IGNORE_CNT    (3)     //!< 唤醒后丢弃的采样拍数(ADC 重新初始化会有台阶跳变)
 #define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
 #define MANUAL_ANGLE_RUN_MAX_CNT        (250)   //!< 单次动作最长采样拍数(250*20ms=5s)，强制结算
 #define MANUAL_ANGLE_RESUME_TTL         (15)    //!< 结算后继续累积的宽限拍数(15*100ms=1.5s)
@@ -315,15 +314,13 @@ STATIC INT32_T s_manual_resume_peak = 0;    //!< 停顿后续累积的基准行�
 STATIC UINT8_T s_manual_resume_ttl  = 0;    //!< 续累积剩余宽限拍数
 STATIC UINT16_T s_manual_run_cnt    = 0;    //!< 本次动作已采样拍数(强制结算用)
 STATIC int8_t   s_manual_cand_dir   = 0;    //!< 起转候选方向(+1/-1)，连续两拍同向才启动
-STATIC UINT8_T  s_manual_ignore_cnt = 0;    //!< 唤醒后需要丢弃的采样拍数
-STATIC BOOL_T   s_manual_was_sleeping = FALSE; //!< 上一拍是否处于休眠态(用于识别唤醒边沿)
 uint8_t cal_motor_step = 0;
 static uint8_t cal_motor_retry = 0;
 extern int32_t get_motor_current_flit(void);
 extern int32_t get_ang_vel_flit(void);
 extern void angle_reset_continuous(void);
 
-// 手动操作认可阈值：以"手动实测最大行程"的一半为准(下限 120)。
+// 手动操作认可阈值：以"手动实测最大行程"的 1/3 为准(下限 120)。
 // 不能用标定行程来折算——实测同一台锁：标定值 4194，而手动一次只有约 300，
 // 两者比例随机械结构差异极大(90°锁体标定769/手动390，900°锁体标定4194/手动300)。
 STATIC INT32_T motor_manual_accept_travel(VOID_T)
@@ -331,7 +328,9 @@ STATIC INT32_T motor_manual_accept_travel(VOID_T)
     INT32_T accept = 0;
 
     if (s_manual_stroke_learn > 0) {
-        accept = s_manual_stroke_learn / 2;
+        // 取 1/3 而不是 1/2：休眠中被拧时，起手那部分行程可能因采样稀疏而丢失，
+        // 阈值过高会出现"醒着能识别、休眠后转同样角度却不够阈值"
+        accept = s_manual_stroke_learn / 3;
     }
 
     return (accept < MANUAL_ANGLE_SETTLE_TRAVEL_MIN) ? MANUAL_ANGLE_SETTLE_TRAVEL_MIN : accept;
@@ -506,29 +505,6 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
         int8_t  manual_dir = 0;
         s_manual_last_angle = angle_cal;
 
-        // 睡眠会 deinit 角度 ADC，唤醒后第一次采样必然有一个台阶跳变(实测 delta≈14)，
-        // 直接当成"手动转动"会造成：假动作 → wakeup_handler → 又不睡了 → 循环。
-        // 所以醒来后先丢掉若干拍，并复位连续角度基准。
-#if (configSUPORT_SLEEP_MODE)
-        {
-            BOOL_T sleeping = (dev_lp_mgr_ops.get_sleep_state() == TRUE);
-            if (s_manual_was_sleeping && (sleeping == FALSE)) {
-                s_manual_ignore_cnt = MANUAL_ANGLE_WAKE_IGNORE_CNT;
-                s_manual_active     = FALSE;
-                s_manual_stop_cnt   = 0;
-                s_manual_run_cnt    = 0;
-                angle_reset_continuous();
-                tbl_lock_log_info("manual ignore after wakeup");
-            }
-            s_manual_was_sleeping = sleeping;
-            if (s_manual_ignore_cnt > 0) {
-                s_manual_ignore_cnt--;
-                motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
-                return;
-            }
-        }
-#endif
-
         if ((manual_delta >= MANUAL_ANGLE_START_DELTA) || (manual_delta <= -MANUAL_ANGLE_START_DELTA)) {
             manual_dir = (manual_delta > 0) ? 1 : -1;
         }
@@ -546,6 +522,13 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                 s_manual_cooldown--;
                 s_manual_cand_dir = 0;
             } else if (manual_dir != 0) {
+#if (configSUPORT_SLEEP_MODE)
+                // 休眠中被拧：立刻彻底唤醒。休眠时采样很稀，不先唤醒会在确认阶段丢掉大半行程，
+                // 表现出来就是"醒着能识别、休眠后转同样角度却不够阈值"。
+                if (dev_lp_mgr_ops.get_sleep_state() == TRUE) {
+                    dev_lp_mgr_ops.wakeup_handler(TRUE);
+                }
+#endif
                 // 需要连续两拍同方向的位移才认为真的在拧：单拍跳变(ADC 噪声/唤醒台阶)不启动会话
                 if ((s_manual_cand_dir == manual_dir) &&
                     (((manual_delta < 0) ? -manual_delta : manual_delta) >= MANUAL_ANGLE_CONFIRM_DELTA)) {
