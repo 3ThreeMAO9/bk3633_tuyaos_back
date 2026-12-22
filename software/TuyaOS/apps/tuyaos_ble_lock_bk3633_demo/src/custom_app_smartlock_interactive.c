@@ -102,6 +102,9 @@ VOID_T interactive_user_auth_success(ENUM_OPEN_LOCK_METHOD_TYPE auth_type, UINT1
 // [用户验证成功]
     custom_app_lights_openlock_success();
     interactive_normal_voice_playback(SOUND_OPEN_LOCK_SUCCESS, 1);
+    // 开锁成功后启动门磁低电平(未推门)5s自动上锁检查
+    extern VOID_T custom_app_door_open_check_start(VOID_T);
+    custom_app_door_open_check_start();
 }
 
 
@@ -110,6 +113,9 @@ VOID_T interactive_close_lock_success(VOID_T)
 // [关锁成功]
     custom_app_lights_closelock_success();
     interactive_normal_voice_playback(SOUND_CLOSE_LOCK_SUCCESS, 1);
+    // 关锁成功，停止门磁低电平自动上锁检查
+    extern VOID_T custom_app_door_open_check_stop(VOID_T);
+    custom_app_door_open_check_stop();
 }
 
 VOID_T interactive_user_auth_failed(VOID_T)

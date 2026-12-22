@@ -23,6 +23,10 @@
 #define LOCAL_RESET_FACTORY_TIMER_PERIOD        ( 3000 )
 #define ELECTRONIC_ANTI_LOCK_TIMER_PERIOD       ( 2000 )
 
+// 开锁后门磁低电平(未推门)持续 5s 自动上锁：每 1s 轮询一次门磁电平
+#define DOOR_OPEN_CHECK_PERIOD_MS               ( 1000 )
+#define DOOR_OPEN_LOW_LEVEL_HOLD_CNT            ( 5 )   //!< 连续低电平拍数(5*1s=5s)
+
 /***********************************************************************
  ********************* struct ******************************************
  **********************************************************************/
@@ -38,6 +42,11 @@ STATIC TIMER_ID local_reset_factory_timer_handle = NULL;
 STATIC VOID_T bs_timer_cb_electronic_anti_lock(TIMER_ID timer_id, VOID_T *arg);
 STATIC TIMER_ID electronic_anti_lock_timer_handle = NULL;
 #endif
+
+// 开锁后门磁低电平(未推门)持续 5s 自动上锁
+STATIC VOID_T bs_timer_cb_door_open_check(TIMER_ID timer_id, VOID_T *arg);
+STATIC TIMER_ID door_open_check_timer_handle = NULL;
+STATIC UINT8_T s_door_open_low_cnt = 0;   //!< 门磁连续低电平计数
 
 /***********************************************************************
  ********************* function ****************************************
@@ -123,6 +132,87 @@ STATIC VOID_T bs_timer_cb_electronic_anti_lock(TIMER_ID timer_id, VOID_T *arg)
     }
 }
 #endif
+
+// ---- 开锁后门磁低电平(未推门)持续 5s 自动上锁 ----
+// 场景：开锁成功后机械锁芯已开，但门没推开(门磁仍低电平)。
+//       5s 后自动关锁，避免锁开着但人没进去。
+// 停止条件：门磁变高电平(已推门) / 已上锁 / 电机在转动。
+STATIC VOID_T door_open_check_timer_reset(VOID_T)
+{
+    if (door_open_check_timer_handle == NULL) {
+        tal_sw_timer_create(bs_timer_cb_door_open_check, NULL, &door_open_check_timer_handle);
+    }
+
+    if (door_open_check_timer_handle == NULL) {
+        global_err_log_info("create door open check timer failed");
+        return;
+    }
+
+    s_door_open_low_cnt = 0;
+    tal_sw_timer_start(door_open_check_timer_handle, DOOR_OPEN_CHECK_PERIOD_MS, TAL_TIMER_CYCLE);
+}
+
+STATIC VOID_T door_open_check_timer_stop(VOID_T)
+{
+    if (door_open_check_timer_handle != NULL) {
+        tal_sw_timer_stop(door_open_check_timer_handle);
+        tal_sw_timer_delete(door_open_check_timer_handle);
+        door_open_check_timer_handle = NULL;
+    }
+    s_door_open_low_cnt = 0;
+}
+
+STATIC VOID_T bs_timer_cb_door_open_check(TIMER_ID timer_id, VOID_T *arg)
+{
+    // 电机正在转动时不检查，避免干扰
+    if (tdl_motor_ops.get_speed() != 0) {
+        return;
+    }
+
+    // 锁已经上锁了(不再是开锁状态)，停止检查
+    if (tysl_app_mgt_data.lock_stu.bits1.already_unlock == 0) {
+        door_open_check_timer_stop();
+        return;
+    }
+
+    INT32_T level = tdl_bs_ops.get_state(BUTTON_SENSOR_BACK_HANDLE);
+    if (level == 0) {
+        // 门磁低电平：门没推开，累计
+        if (s_door_open_low_cnt < 0xFF) {
+            s_door_open_low_cnt++;
+        }
+        app_lock_log_info("door open check, low level cnt[%d]", s_door_open_low_cnt);
+        if (s_door_open_low_cnt >= DOOR_OPEN_LOW_LEVEL_HOLD_CNT) {
+            app_lock_log_info("door not opened for 5s, auto close lock");
+            door_open_check_timer_stop();
+#if (configSUPORT_SLEEP_MODE)
+            dev_lp_mgr_ops.wakeup_handler(TRUE);
+#endif
+            tbl_lock_lock_motor_control(CLOSE_LOCK_KEEP);
+        }
+    } else {
+        // 门磁高电平：门已推开，停止检查，等下次开锁再启动
+        app_lock_log_info("door opened, stop auto close check");
+        door_open_check_timer_stop();
+    }
+}
+
+// 开锁成功后由 interactive_user_auth_success 调用，启动门磁低电平检查
+VOID_T custom_app_door_open_check_start(VOID_T)
+{
+    // 仅在开锁状态下启动，避免关锁后误触发
+    if (tysl_app_mgt_data.lock_stu.bits1.already_unlock == 0) {
+        return;
+    }
+    app_lock_log_info("door open check start");
+    door_open_check_timer_reset();
+}
+
+// 关锁成功后由 interactive_close_lock_success 调用，停止门磁低电平检查
+VOID_T custom_app_door_open_check_stop(VOID_T)
+{
+    door_open_check_timer_stop();
+}
 
 VOID_T tbl_lock_button_sensor_event_handler(smartlock_evt_param_t *event)
 {
