@@ -286,19 +286,18 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 // 手动开关锁检测参数（空闲轮询 + 动作期间快采样）
 // 采样周期的上限由"解卷绕"决定：drv_angle 只能识别单拍 <180° 的转动，超过就会卷到
 // 反方向，表现为"角度不连续/行程来回跳"。手拧 900° 锁体传感器约 3600°，快速拧时
-// 传感器转速可达 4000°/s 以上：
-//   动作期间 20ms → 单拍 ~80°，安全(这是修好长行程锁体的关键)；
-//   空闲 100ms    → 单拍可能 >180°(会失步)，但只影响"起手第一拍"，该拍已被丢弃，
-//                   随后立即切到 20ms 快采样，不会影响行程累积；
-//   空闲另保持 100ms 是为了省电：每次采样都要初始化 ADC+读 5 路+算 atan2，
-//   实测占空比不小，改成 50ms 会明显抬高静态电流。
-#define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期(省电优先)
-#define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
+// 传感器转速可达 4000°/s 以上，所以动作期间必须 20ms 采样。
+// 关键：空闲轮询周期直接决定静态功耗——每触发一次都会唤醒 CPU 并走一遍
+// exit_sleep(灯光/蜂鸣器/看门狗/ADC 重新初始化)，100ms 轮询实测会让设备一直醒着。
+// 所以空闲用 500ms(与广播周期一致，基本不增加唤醒次数)，一旦发现位移立刻切 50ms 确认。
+#define MANUAL_ANGLE_IDLE_PERIOD_MS     (500)   //!< 空闲轮询周期(省电优先，与500ms广播对齐)
+#define MANUAL_ANGLE_CONFIRM_PERIOD_MS  (50)    //!< 发现候选位移后的确认采样周期
+#define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 确认动作后的采样周期
 #define MANUAL_ANGLE_START_DELTA        (5)     //!< 单拍位移超过该值判为起转候选(度)
 #define MANUAL_ANGLE_CONFIRM_DELTA      (3)     //!< 第二拍同方向位移超过该值才确认真的在拧(度)
 #define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
 #define MANUAL_ANGLE_RUN_MAX_CNT        (250)   //!< 单次动作最长采样拍数(250*20ms=5s)，强制结算
-#define MANUAL_ANGLE_RESUME_TTL         (15)    //!< 结算后继续累积的宽限拍数(15*100ms=1.5s)
+#define MANUAL_ANGLE_RESUME_TTL         (3)     //!< 结算后继续累积的宽限拍数(3*500ms=1.5s)
 #define MANUAL_ANGLE_RESUME_DELTA       (20)    //!< 续累积所需的最小位移，比首次起转更严，滤掉静止跳变
 #define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (3)     //!< 结算后的冷却拍数(约300ms，允许快速来回开关)
@@ -600,8 +599,10 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                     }
 #endif
                 } else {
-                    // 只有一拍位移，先记为候选；下一拍同方向且仍有位移才确认开始
+                    // 只有一拍位移，先记为候选；立刻切 50ms 加速采样，下一拍同方向且仍有位移才确认开始
                     s_manual_cand_dir = manual_dir;
+                    motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_CONFIRM_PERIOD_MS);
+                    return;
                 }
             } else {
                 s_manual_cand_dir = 0;
