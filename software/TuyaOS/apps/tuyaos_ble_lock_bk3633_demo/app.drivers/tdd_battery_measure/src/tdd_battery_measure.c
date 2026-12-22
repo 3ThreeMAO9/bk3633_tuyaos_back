@@ -15,8 +15,6 @@
 #include "tal_log.h"
 #include "adc.h"
 #include <stdint.h>
-
-extern void Delay_us(int num);
 /***********************************************************************
  ********************* constant ( macro and enum ) *********************
  **********************************************************************/
@@ -183,37 +181,6 @@ ANGLE_CALC_CALLBACK angle_calculate_callback = NULL;
  ********************* function ****************************************
  **********************************************************************/
 
-// 快速ADC采样：直接轮询FIFO_EMPTY标志，Delay_us(1)而非Delay_us(10)。
-// 100ms轮询下，4路×3ms忙等是平均功耗最大的来源。
-// 实际ADC转换只需~10us，忙等Delay_us(10)是9倍浪费。
-// 用法：init已配置好通道，这里只切换通道+启动+等FIFO+读值。
-STATIC uint16_t tdd_adc_get_value_fast(uint8_t channel, uint8_t mode)
-{
-    uint16_t adc_cnt = 0;
-    uint16_t val = 0;
-    // 禁用ADC中断，避免中断与轮询竞争
-    uint32_t int_tmp = SYS_REG0X10_INT_EN;
-    SYS_REG0X10_INT_EN = int_tmp & (~(0x01 << POS_SYS_REG0X10_INT_EN_ADC));
-    // 启动ADC转换
-    SADC_REG0X0_CFG0 |= SET_ADC_EN + (mode << POS_SADC_REG0X0_CFG0_MODE) + (channel << POS_SADC_REG0X0_CFG0_CHNL);
-    // 轮询FIFO_EMPTY：空=还没转换完，非空=有数据可读
-    while (SADC_REG0X0_CFG0 & (0x01 << POS_SADC_REG0X0_CFG0_FIFO_EMPTY))
-    {
-        if (++adc_cnt > 200) break;  // 200×1us=200us超时
-        Delay_us(1);
-    }
-    if (!(SADC_REG0X0_CFG0 & (0x01 << POS_SADC_REG0X0_CFG0_FIFO_EMPTY)))
-    {
-        Delay_us(1);  // 稳定延时
-        val = SADC_REG0X4_DAT >> 2;
-    }
-    // 清除使能位+通道选择
-    SADC_REG0X0_CFG0 &= ~(SET_ADC_EN + (0x03 << POS_SADC_REG0X0_CFG0_MODE) + (0x0f << POS_SADC_REG0X0_CFG0_CHNL));
-    // 恢复中断
-    SYS_REG0X10_INT_EN = int_tmp;
-    return val;
-}
-
 INT16_T tdd_get_angle_vol(VOID_T)
 {
     INT16_T vol = 0;
@@ -221,14 +188,14 @@ INT16_T tdd_get_angle_vol(VOID_T)
     // 每次都init：init里SET_SADC_POWER_UP开偏置，是正确采样的前提。
     // 不能只init一次后跳过，否则末尾关偏置后下次采样偏置没开→ADC异常。
     tdd_angle_adc_drv_init(NULL);
-    result[1] = tdd_adc_get_value_fast(ANGLE_X_N_ADC_CHANNEL, 1);
-    result[0] = tdd_adc_get_value_fast(ANGLE_X_P_ADC_CHANNEL, 1);
-    result[2] = tdd_adc_get_value_fast(ANGLE_Y_P_ADC_CHANNEL, 1);
-    result[3] = tdd_adc_get_value_fast(ANGLE_Y_N_ADC_CHANNEL, 1);
+    result[1] = adc_get_value(ANGLE_X_N_ADC_CHANNEL, 1);
+    result[0] = adc_get_value(ANGLE_X_P_ADC_CHANNEL, 1);
+    result[2] = adc_get_value(ANGLE_Y_P_ADC_CHANNEL, 1);
+    result[3] = adc_get_value(ANGLE_Y_N_ADC_CHANNEL, 1);
 
     if(tdd_motor_get_speed())
     {
-        result[4] = tdd_adc_get_value_fast(4, 1) - vol_result2;
+        result[4] = adc_get_value(4, 1) - vol_result2;
         result[4] = result[4]*k*0.001f;//20mv 是1A
     }
 
