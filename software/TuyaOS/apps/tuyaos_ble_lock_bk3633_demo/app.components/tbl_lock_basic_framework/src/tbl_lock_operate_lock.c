@@ -785,14 +785,16 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
                     tbl_lock_angle_out_protect_immediately();
                     tbl_lock_settings_door_angle_open_close(moto_drv_paras.angle_open,moto_drv_paras.angle_close);
                     tbl_lock_log_info("succ4----------------------------------");
+                    lock_state_last = lock_state = 1;
                     cal_motor_step = 0;
                     interactive_binding_success();
                 }else if(current >= CERRENT_SET && abs(angle_cal - moto_drv_paras.angle_open) < motor_cal_near_travel())
                 {
-                    moto_drv_paras.angle_open = angle_cal;
+                    //moto_drv_paras.angle_open = angle_cal;
                     tbl_lock_angle_out_protect_immediately();
                     tbl_lock_settings_door_angle_open_close(moto_drv_paras.angle_open,moto_drv_paras.angle_close);
                     tbl_lock_log_info("succ5----------------------------------");
+                    lock_state_last = lock_state = 1;
                     interactive_binding_success();
                     cal_motor_step = 0;
                 }
