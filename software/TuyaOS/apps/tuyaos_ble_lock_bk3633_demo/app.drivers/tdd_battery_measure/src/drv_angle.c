@@ -367,6 +367,7 @@ typedef struct
     int32_t angle_mod_q14;         //单圈角度 Q14 [0 ~ 360*Q14_SCALE)
     int32_t angle_cont_q14;        //解卷绕连续角度 Q14，支持多圈正负
     int32_t angle_cont_prev_q14;   //上一拍连续角度 Q14
+    int32_t angle_offset_q14;      //复位点模角偏移 Q14：对外读数 = filt - offset，即"相对复位点的位移"
 
     SlideAvg_t ang_slide;          //角度滑动滤波
     int32_t angle_filt_q14;        //滤波后连续角度 Q14
@@ -535,8 +536,14 @@ int32_t timer_50ms_angle_task(INT32_T *result)
 		//4.ADC转单圈角度Q14
 		h->angle_mod_q14 = adc_to_mod_q14(angle);
 		//TDD_VBAT_LOGE("angle_mod_q14[%d]",h->angle_mod_q14);
-		//保存上一拍连续角度
-		h->angle_cont_q14 = h->angle_mod_q14;//记录第一次角度，避免解算连续角度时180度临界最多相差了360度。
+		//复位(angle_reset_continuous)后第一拍：
+		//内部连续角度锚到当前模角 mod_0(保持 unwrap 基准正确)，
+		//对外读数 = filt - offset，offset = mod_0，于是对外从 0 起算。
+		//这样 angle_open/angle_close 是"相对各自复位点的位移"，不再叠加
+		//~280° 的模角偏移，本来对称的 ±D 不会被拆成不对称的两个值。
+		h->angle_offset_q14 = h->angle_mod_q14;
+		h->angle_cont_q14 = h->angle_mod_q14;
+		h->angle_cont_prev_q14 = h->angle_mod_q14;
 		//第一拍不参与角速度计算，否则下一拍会相对0算出巨大的假速度尖峰
 		h->angle_filt_q14 = h->angle_mod_q14;
 		h->angle_filt_last_q14 = h->angle_mod_q14;
@@ -596,7 +603,9 @@ int32_t timer_50ms_angle_task(INT32_T *result)
 
     //角速度滑动滤波
     h->ang_vel_filt_q14 = slide_avg_update(&h->vel_slide, h->ang_vel_raw_q14, ANG_WIN_SIZE);
-    return h->angle_filt_q14;
+    //对外输出"相对复位点的位移"：filt(模角连续值) - offset(复位点模角)。
+    //内部 filt/cont 始终保持模角连续，unwrap 基准不受复位点影响。
+    return h->angle_filt_q14 - h->angle_offset_q14;
 }
 int32_t get_ang_vel_flit(void)
 {
@@ -694,6 +703,7 @@ void angle_reset_continuous(void)
     AngleHandle_t *h = &g_angle_handle;
     h->angle_cont_q14 = 0;
     h->angle_cont_prev_q14 = 0;
+    h->angle_offset_q14 = 0;        //!< 复位偏移：下一拍 init 分支会按当前模角重设
     slide_avg_init(&h->ang_slide);
     slide_avg_init(&h->vel_slide);
     slide_avg_init(&h->current_slide);
