@@ -564,11 +564,30 @@ int32_t timer_50ms_angle_task(INT32_T *result)
 //        adc_filt_q14[ch] = slide_avg_update(&h->adc_slide[ch], (int32_t)h->adc_raw[ch], ADC_WIN_SIZE);
 //    }
 
-    
+
     result_X = h->adc_raw[0] - h->adc_raw[1];
     result_Y = h->adc_raw[2] - h->adc_raw[3];
 		//TDD_VBAT_LOGE("ch[%d][%d][%d][%d]",h->adc_raw[0],h->adc_raw[1],h->adc_raw[2],h->adc_raw[3]);
-    //TDD_VBAT_LOGE("ch[%d][%d][%d][%d] resultX:[%d] resultY:[%d]",adc_filt_q14[0],adc_filt_q14[1],adc_filt_q14[2],adc_filt_q14[3],result_X,result_Y);
+
+    // 空闲态快速路径(省CPU时间，降低100ms轮询的平均功耗)：
+    // 只在ADC差分(SIN/COS)变化超过阈值时才做atan2+unwrap+滤波。
+    // 空闲时角度稳定，差分几乎不变，直接沿用上一拍的filt值返回，
+    // 跳过TMR3081_CalcAngle(atan2查表)和3个slide_avg_update。
+    // 阈值10：ADC原始值0~16384，SIN/COS差分≈±4000，10对应~0.5°，
+    // 大于手动检测的角度门槛才判活动，避免噪声触发计算。
+    STATIC_CONST INT32_T IDLE_DELTA_THRESH_Q15 = 10;
+    static int16_t s_last_result_X = 0, s_last_result_Y = 0;
+    int32_t delta_X = (int32_t)result_X - (int32_t)s_last_result_X;
+    int32_t delta_Y = (int32_t)result_Y - (int32_t)s_last_result_Y;
+    if (delta_X < 0) delta_X = -delta_X;
+    if (delta_Y < 0) delta_Y = -delta_Y;
+    if ((delta_X < IDLE_DELTA_THRESH_Q15) && (delta_Y < IDLE_DELTA_THRESH_Q15)) {
+        // 空闲：角度未变，直接返回上次的filt-offset，不更新任何状态
+        return h->angle_filt_q14 - h->angle_offset_q14;
+    }
+    s_last_result_X = result_X;
+    s_last_result_Y = result_Y;
+
 		extern int32_t TMR3081_CalcAngle(int16_t y, int16_t x);
     angle = TMR3081_CalcAngle(result_X*8,result_Y*8);
     //TDD_VBAT_LOGE("angle[%d][%d]",angle,(int32_t)(angle*0.022f));
@@ -585,11 +604,11 @@ int32_t timer_50ms_angle_task(INT32_T *result)
     angle_unwrap_process_q14(h, h->angle_mod_q14);
      //TDD_VBAT_LOGE("angle_cont_q14[%d]",h->angle_cont_q14);
 
-     
+
     //3.连续角度滑动滤波（禁止对环形0?360滤波）
     h->angle_filt_q14 = slide_avg_update(&h->ang_slide, h->angle_cont_q14, ANG_WIN_SIZE);
     //TDD_VBAT_LOGE("angle_filt_q14[%d]",h->angle_filt_q14);
-	
+
     //5.计算角速度：单位是"度/采样周期"(不是°/s)，上层阈值按拍计算
     int32_t delta_ang_q14 = h->angle_filt_q14 - h->angle_filt_last_q14;
     int64_t vel_temp = (int64_t)delta_ang_q14;
