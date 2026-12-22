@@ -194,9 +194,6 @@ OPERATE_RET lp_mgr_enter_sleep_prepare_handler(VOID_T)//
     angle_dump_raw("sleep-before");
     // 记录休眠前的4路ADC快照，唤醒后用它判断角度跳变是量化噪声还是真的被拧动
     tbl_lock_manual_angle_on_sleep();
-    tuya_pm_log("sleep prepare: motor[%d] manual[%d] adv[%d] conn[%d]", 
-                tdl_motor_ops.get_speed(), tbl_lock_manual_angle_active(),
-                tal_ble_advertising_is_started(), tal_ble_conn_num_get());
 #if (!DEV_ROLE_AS_FITTING)
     tdl_motor_ops.sleep();
 #endif
@@ -216,6 +213,9 @@ OPERATE_RET lp_mgr_enter_sleep_prepare_handler(VOID_T)//
 // #if (configUSE_NFC_MODULE)
 //     tdl_nfc_ops.into_sleep();
 // #endif
+    tuya_pm_log("sleep prepare: motor[%d] manual[%d] adv[%d] conn[%d]", 
+                tdl_motor_ops.get_speed(), tbl_lock_manual_angle_active(),
+                tal_ble_advertising_is_started(), tal_ble_conn_num_get());
     tuya_pm_log("==> lp mgr into sleep");
     return OPRT_OK;
 }

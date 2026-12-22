@@ -575,7 +575,9 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
             raw_diff = angle_raw_abs_diff_sum(s_manual_sleep_raw);
             if (raw_diff <= MANUAL_ANGLE_WAKE_RAW_NOISE) {
                 tbl_lock_log_info("manual ignore after wakeup, raw_diff[%d] delta[%d]", raw_diff, manual_delta);
-                if (s_manual_active == FALSE) {
+                //if (s_manual_active == FALSE) 
+                {
+                    s_manual_active = FALSE;
                     motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
                     return;
                 }
