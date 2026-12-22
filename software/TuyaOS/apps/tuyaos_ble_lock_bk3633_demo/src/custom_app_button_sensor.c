@@ -74,13 +74,13 @@ STATIC VOID_T bs_timer_cb_local_reset_factory(TIMER_ID timer_id, VOID_T *arg)
 #endif
         tbl_lock_trigger_enter_local_reset_factory_status();
     }
-    else if(tdl_bs_ops.get_state(BUTTON_SENSOR_FRONT_HANDLE) == 0)
-    {
-#if (configSUPORT_SLEEP_MODE)
-        dev_lp_mgr_ops.wakeup_handler(TRUE);
-#endif
-        tbl_lock_local_cal_motor_direction();
-    }
+//     else if(tdl_bs_ops.get_state(BUTTON_SENSOR_FRONT_HANDLE) == 0)
+//     {
+// #if (configSUPORT_SLEEP_MODE)
+//         dev_lp_mgr_ops.wakeup_handler(TRUE);
+// #endif
+//         tbl_lock_local_cal_motor_direction();
+//     }
     else if(tdl_bs_ops.get_state(BUTTON_SENSOR_BACK_HANDLE) == 0)
     {
         tbl_lock_lock_motor_control(CLOSE_LOCK_HALL);
@@ -184,7 +184,7 @@ VOID_T tbl_lock_button_sensor_event_handler(smartlock_evt_param_t *event)
 #if (BUTTON_SENSOR_FRONT_HANDLE)
             case BUTTON_SENSOR_FRONT_HANDLE: {
                 if (button_sensor_msg->button_action == BUTTON_PUSH) {
-                    local_reset_factory_timer_reset(3000);
+                    //local_reset_factory_timer_reset(3000);
                     tdl_voice_ops.playback_sound(SOUND_KEY_PRESS, 1);
                 } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
                     local_reset_factory_timer_stop();

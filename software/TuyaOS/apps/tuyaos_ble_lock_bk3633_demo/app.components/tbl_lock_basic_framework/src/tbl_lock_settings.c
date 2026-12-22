@@ -588,6 +588,9 @@ OPERATE_RET tbl_lock_settings_common_setting(ENUM_SETTING_ITEM_T item, VOID_T* p
             interactive_setting_success();
 #endif
             //触发自动校准
+            paras = *((UINT8_T*)param);
+            tbl_lock_settings_door_direct(paras);
+            interactive_setting_success();
             tbl_lock_local_cal_motor_direction();
             break;
 

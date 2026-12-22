@@ -277,9 +277,9 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 #define MOTOR_CLOSE_STALL_RATIO         (2)     //!< 标定堵转行程/手动实际行程，本机实测约2
 #define MOTOR_CLOSE_LEARN_WEIGHT_SHIFT  (2)     //!< EMA系数：新值权重 1/4
 #define MOTOR_STROKE_MAX                (4200)  //!< 行程上限(兼容手拧900度锁体，传感器约3600度)
-#define MOTOR_CLOSE_ANGLE_MIN           (120)   //!< 学习值下限
+#define MOTOR_CLOSE_ANGLE_MIN           (360)   //!< 学习值下限
 // 标定判据：只要"堵转前确实转动了"就算成功，具体行程由锁体决定
-#define MOTOR_CAL_MIN_TRAVEL            (120)
+#define MOTOR_CAL_MIN_TRAVEL            (360)
 #define MOTOR_CAL_NEAR_TRAVEL           (150)   //!< 标定时"已接近开锁位置"的容差下限
 
 
@@ -740,22 +740,10 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
             if(current >= CERRENT_SET){
                 tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
                 tbl_lock_log_info("angle_cal[%d]----------------------------------",angle_cal);
-                if(abs(angle_cal) <= MOTOR_CAL_MIN_TRAVEL){
-                    //增加超三次重试
-                    cal_motor_retry++;
-                    if(cal_motor_retry>=3){
-                        cal_motor_step = 0;
-                        cal_motor_retry = 0;
-                        interactive_binding_failed();
-                    }
-                    tbl_lock_log_info("fail1----------------------------------");
-                }  
-                else {
-                    cal_motor_step = 2;
-                    tbl_lock_log_info("succ1----------------------------------");
-                    tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
+                cal_motor_step = 2;
+                tbl_lock_log_info("succ1----------------------------------");
+                tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
                 }
-            }
         }
             break;
         case 2:
@@ -763,17 +751,10 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
             if(current >= CERRENT_SET)
             {
                 tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
-                if(abs(angle_cal)  <= MOTOR_CAL_MIN_TRAVEL){
-                    cal_motor_step = 0;
-                    tbl_lock_log_info("fail2----------------------------------");
-                    interactive_binding_failed();
-                }  
-                else {
-                    tbl_lock_log_info("succ2 angle_cal[%d]----------------------------------",angle_cal);
-                    moto_drv_paras.angle_open = angle_cal;
-                    cal_motor_step = 3;
-                    tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
-                }
+                tbl_lock_log_info("succ2 angle_cal[%d]----------------------------------",angle_cal);
+                moto_drv_paras.angle_open = angle_cal;
+                cal_motor_step = 3;
+                tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
             }
         }
             break;
@@ -782,43 +763,43 @@ STATIC VOID_T motor_direction_cal_handle(INT32_T angle_cal,INT16_T current)
             if(current >= CERRENT_SET)
             {
                 tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
-                if(abs(angle_cal)  <= MOTOR_CAL_MIN_TRAVEL){
-                    tbl_lock_log_info("fail3----------------------------------");
-                    cal_motor_step = 0;
-                    interactive_binding_failed();
-                }  
-                else {
-                    tbl_lock_log_info("succ3 angle_cal[%d]----------------------------------",angle_cal);
-                    moto_drv_paras.angle_close = angle_cal;
-                    motor_close_angle_learn_reset();   // 标定值变了，关锁目标重新学习
-                    cal_motor_step = 4;
-                    tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
-                }
+                tbl_lock_log_info("succ3 angle_cal[%d]----------------------------------",angle_cal);
+                moto_drv_paras.angle_close = angle_cal;
+                motor_close_angle_learn_reset();   // 标定值变了，关锁目标重新学习
+                cal_motor_step = 4;
+                tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
             }
         }
             break;
         case 4:
         {
             tbl_lock_log_info("angle_cal[%d]angle_open[%d]angle_close[%d]----------------------------------",angle_cal,moto_drv_paras.angle_open,moto_drv_paras.angle_close);
-            if(abs(angle_cal - moto_drv_paras.angle_open) < 90)
-            {
-                //tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
-                tbl_lock_angle_out_protect_immediately();
-                tbl_lock_settings_door_angle_open_close(moto_drv_paras.angle_open,moto_drv_paras.angle_close);
-                tbl_lock_log_info("succ4----------------------------------");
-                cal_motor_step = 0;
-                interactive_binding_success();
-            }else if(current >= CERRENT_SET && abs(angle_cal - moto_drv_paras.angle_open) < motor_cal_near_travel())
-            {
-                moto_drv_paras.angle_open = angle_cal;
-                tbl_lock_angle_out_protect_immediately();
-                tbl_lock_settings_door_angle_open_close(moto_drv_paras.angle_open,moto_drv_paras.angle_close);
-                tbl_lock_log_info("succ5----------------------------------");
-                interactive_binding_success();
-                cal_motor_step = 0;
-            }
-            else if(current >= CERRENT_SET)
-            {
+
+            if(abs(abs(moto_drv_paras.angle_open)-abs(moto_drv_paras.angle_close)) < 180){
+                if(abs(angle_cal - moto_drv_paras.angle_open) < 90 )
+                {
+                    //tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_SELF_CALIBRATE);
+                    tbl_lock_angle_out_protect_immediately();
+                    tbl_lock_settings_door_angle_open_close(moto_drv_paras.angle_open,moto_drv_paras.angle_close);
+                    tbl_lock_log_info("succ4----------------------------------");
+                    cal_motor_step = 0;
+                    interactive_binding_success();
+                }else if(current >= CERRENT_SET && abs(angle_cal - moto_drv_paras.angle_open) < motor_cal_near_travel())
+                {
+                    moto_drv_paras.angle_open = angle_cal;
+                    tbl_lock_angle_out_protect_immediately();
+                    tbl_lock_settings_door_angle_open_close(moto_drv_paras.angle_open,moto_drv_paras.angle_close);
+                    tbl_lock_log_info("succ5----------------------------------");
+                    interactive_binding_success();
+                    cal_motor_step = 0;
+                }
+                else if(current >= CERRENT_SET)
+                {
+                    tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_NORMAL);
+                    tbl_lock_log_info("fail4----------------------------------");
+                    interactive_binding_failed();
+                }
+            }else if(current >= CERRENT_SET){
                 tbl_lock_jammed_protect_immediately(MOTOR_SUB_EVT_JAMMED_NORMAL);
                 tbl_lock_log_info("fail4----------------------------------");
                 interactive_binding_failed();
@@ -1255,10 +1236,7 @@ VOID_T tbl_lock_operate_lock_event_handler(smartlock_evt_param_t *event)
             //motor_rotate_measure_mag_angle_timer_stop();
             tysl_app_mgt_data.lock_stu.bits1.open_lock_process = FALSE;
             tysl_app_mgt_data.lock_stu.bits1.close_lock_process = FALSE;
-            if(cal_motor_step == 1){
-                tbl_lock_settings_door_direct(SWITCH_DIRECT);
-                tbl_lock_lock_motor_control(CLOSE_LOCK_KEEP);
-            }else if(cal_motor_step == 2)
+            if(cal_motor_step == 2)
             {
                 tbl_lock_lock_motor_control(OPEN_LOCK_KEEP);
             }else if(cal_motor_step == 3)
