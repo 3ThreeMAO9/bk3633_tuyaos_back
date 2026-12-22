@@ -510,12 +510,11 @@ STATIC BOOL_T motor_close_angle_reached(INT32_T angle_cal)
 
     return (angle_cal <= (-target + tol));
 }
-
+static uint8_t lock_state = 0;
+static uint8_t lock_state_last = 0;
 STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
 {
     if(cal_motor_step != 0)return;
-    static uint8_t lock_state = 0;
-    static uint8_t lock_state_last = 0;
     if(tdl_motor_ops.get_speed())
     {
         // 电机动作期间不做手动检测，同时把手动状态复位，
