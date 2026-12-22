@@ -292,8 +292,20 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 //                   随后立即切到 20ms 快采样，不会影响行程累积；
 //   空闲另保持 100ms 是为了省电：每次采样都要初始化 ADC+读 5 路+算 atan2，
 //   实测占空比不小，改成 50ms 会明显抬高静态电流。
-#define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期(省电优先)
+#define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 90度锁体空闲轮询周期(省电优先)
+#define MANUAL_ANGLE_IDLE_PERIOD_LONG_MS (500)  //!< 540/900度锁体空闲轮询周期(长行程慢速)
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
+
+// 根据锁体标定角度动态选择空闲轮询周期：
+// 90度锁体(angle_open绝对值小)→100ms，快速响应手动开关；
+// 540/900度锁体(angle_open绝对值大)→500ms，减少轮询次数省电。
+STATIC INT32_T manual_angle_idle_period_get(VOID_T)
+{
+    if (abs(moto_drv_paras.angle_open) > 300) {
+        return MANUAL_ANGLE_IDLE_PERIOD_LONG_MS;
+    }
+    return MANUAL_ANGLE_IDLE_PERIOD_MS;
+}
 // 起转阈值必须大于 ADC 量化台阶：休眠唤醒后 ADC 重新采样，raw 只差 1 个 LSB，
 // 解算出来的角度就会跳 8°(日志实测 travel[-8] delta[-8])。原来 8 度正好与之相等，
 // 于是每次唤醒都被判成"手动开始" → 触发 wakeup_handler → 一整轮 20ms 快采样 →
@@ -578,7 +590,7 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
                 {
                     s_manual_wake_gate = TRUE;
                     s_manual_active = FALSE;
-                    motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
+                    motor_rotate_measure_mag_angle_timer_reset(manual_angle_idle_period_get());
                     return;
                 }
             } else {
@@ -619,7 +631,7 @@ STATIC VOID_T motor_open_close_reach_handle(INT32_T angle_cal,INT16_T current)
 
             if (s_manual_active == FALSE) {
                 // 空闲：慢速轮询，既能在休眠唤醒窗口(500ms广播/60sRTC)里发现转动，又不会长期占用CPU
-                motor_rotate_measure_mag_angle_timer_reset(MANUAL_ANGLE_IDLE_PERIOD_MS);
+                motor_rotate_measure_mag_angle_timer_reset(manual_angle_idle_period_get());
                 return;
             } else {
                 // 刚判定开始：丢掉这一拍(休眠唤醒后的首个采样可能是跨越式跳变)，
