@@ -839,11 +839,6 @@ STATIC VOID_T motor_timer_callback_measure_mag_angle_timeout(TIMER_ID timer_id, 
 //    }
     angle_cal = tdl_angle_adc_ops.get_angle_vol();
     current = get_motor_current_flit();
-#if (configSUPORT_SLEEP_MODE)
-    if (dev_lp_mgr_ops.get_sleep_state() == TRUE && abs(get_ang_vel_flit()) > 20) {
-        dev_lp_mgr_ops.wakeup_handler(TRUE);
-    }
-#endif
     motor_open_close_reach_handle(angle_cal,current);
     motor_direction_cal_handle(angle_cal,current);
 }
