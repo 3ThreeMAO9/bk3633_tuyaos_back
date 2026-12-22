@@ -294,7 +294,11 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 //   实测占空比不小，改成 50ms 会明显抬高静态电流。
 #define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 空闲轮询周期(省电优先)
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
-#define MANUAL_ANGLE_START_DELTA        (8)     //!< 单拍位移超过该值判为开始手动操作(度)
+// 起转阈值必须大于 ADC 量化台阶：休眠唤醒后 ADC 重新采样，raw 只差 1 个 LSB，
+// 解算出来的角度就会跳 8°(日志实测 travel[-8] delta[-8])。原来 8 度正好与之相等，
+// 于是每次唤醒都被判成"手动开始" → 触发 wakeup_handler → 一整轮 20ms 快采样 →
+// 结算成 too small → 再睡 → 再醒，形成"概率不休眠"。取 15 度留出余量。
+#define MANUAL_ANGLE_START_DELTA        (15)    //!< 单拍位移超过该值判为开始手动操作(度)
 #define MANUAL_ANGLE_STOP_DELTA         (3)     //!< 单拍位移小于该值视为静止(度)
 #define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
 #define MANUAL_ANGLE_RESUME_TTL         (15)    //!< 结算后继续累积的宽限拍数(15*100ms=1.5s)
