@@ -293,7 +293,7 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 //   空闲另保持 100ms 是为了省电：每次采样都要初始化 ADC+读 5 路+算 atan2，
 //   实测占空比不小，改成 50ms 会明显抬高静态电流。
 #define MANUAL_ANGLE_IDLE_PERIOD_MS     (100)   //!< 90度锁体空闲轮询周期(省电优先)
-#define MANUAL_ANGLE_IDLE_PERIOD_LONG_MS (500)  //!< 540/900度锁体空闲轮询周期(长行程慢速)
+#define MANUAL_ANGLE_IDLE_PERIOD_LONG_MS (300)  //!< 540/900度锁体空闲轮询周期(长行程慢速)
 #define MANUAL_ANGLE_RUN_PERIOD_MS      (20)    //!< 检测到动作后的采样周期
 
 // 根据锁体标定角度动态选择空闲轮询周期：
