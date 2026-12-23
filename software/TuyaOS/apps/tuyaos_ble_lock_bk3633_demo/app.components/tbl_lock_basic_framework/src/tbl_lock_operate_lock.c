@@ -361,10 +361,17 @@ VOID_T tbl_lock_manual_angle_on_wakeup(VOID_T)
 // 两者比例随机械结构差异极大(90°锁体标定769/手动390，900°锁体标定4194/手动300)。
 STATIC INT32_T motor_manual_accept_travel(VOID_T)
 {
+    INT32_T cal = 0;
     INT32_T accept = 0;
 
-    if (s_manual_stroke_learn > 0) {
-        accept = s_manual_stroke_learn / 3;
+    // 按标定行程比例算阈值，不用历史学习值(学习值只增不减，换锁体后残留旧值会导致阈值过高)
+    // 90°锁体cal≈800 → accept≈67→保底180
+    // 540°锁体cal≈2527 → accept≈210
+    // 900°锁体cal≈4200 → accept≈350
+    cal = (abs(moto_drv_paras.angle_open) > abs(moto_drv_paras.angle_close))
+          ? abs(moto_drv_paras.angle_open) : abs(moto_drv_paras.angle_close);
+    if (cal > 0) {
+        accept = cal / 12;
     }
 
     return (accept < MANUAL_ANGLE_SETTLE_TRAVEL_MIN) ? MANUAL_ANGLE_SETTLE_TRAVEL_MIN : accept;
