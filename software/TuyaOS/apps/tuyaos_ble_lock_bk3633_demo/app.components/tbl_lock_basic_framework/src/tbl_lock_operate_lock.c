@@ -52,7 +52,7 @@ measure_current_callback_t measure_current_cb = {
 };
 #endif
 measure_mag_angle_callback_t measure_mag_angle_cb = {
-    .period  = 50,//这里可能用到20ms
+    .period  = 20,//这里可能用到20ms
     .handler = NULL,
 };
 STATIC VOID_T motor_timer_callback_rotate_timeout(TIMER_ID timer_id, VOID_T *arg);
@@ -71,7 +71,7 @@ STATIC xTimeParas xMotorTimer[MOTOR_TIMER_NUMS] = {
     {(100),        TAL_TIMER_CYCLE,        MOTOR_TIMER_ID_MEASURE_CURRENT,         motor_timer_callback_measure_current_timeout},
 #endif
     //在这里增加角度监测定时器
-    {(100),        TAL_TIMER_CYCLE,        MOTOR_TIMER_ID_MEASURE_MAG_ANGLE,         motor_timer_callback_measure_mag_angle_timeout},
+    {(20),        TAL_TIMER_CYCLE,        MOTOR_TIMER_ID_MEASURE_MAG_ANGLE,         motor_timer_callback_measure_mag_angle_timeout},
 };
 
 /***********************************************************************

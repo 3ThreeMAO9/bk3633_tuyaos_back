@@ -3,6 +3,7 @@
 #include "tkl_adc.h"
 #include "tkl_gpio.h"
 #include "tal_log.h"
+#include "tdd_motor_chip.h"
 /***********************************************************************
  ********************* constant ( macro and enum ) *********************
  **********************************************************************/
@@ -563,6 +564,10 @@ int32_t timer_50ms_angle_task(INT32_T *result)
 //        //adc_raw是uint16，直接作为定点输入
 //        adc_filt_q14[ch] = slide_avg_update(&h->adc_slide[ch], (int32_t)h->adc_raw[ch], ADC_WIN_SIZE);
 //    }
+	if(tdd_motor_get_speed()){
+		h->current = result[4];
+    	h->current_filt = slide_avg_update(&h->current_slide, h->current, ANG_WIN_SIZE);
+	}
 
 
     result_X = h->adc_raw[0] - h->adc_raw[1];
@@ -610,18 +615,16 @@ int32_t timer_50ms_angle_task(INT32_T *result)
     //TDD_VBAT_LOGE("angle_filt_q14[%d]",h->angle_filt_q14);
 
     //5.计算角速度：单位是"度/采样周期"(不是°/s)，上层阈值按拍计算
-    int32_t delta_ang_q14 = h->angle_filt_q14 - h->angle_filt_last_q14;
-    int64_t vel_temp = (int64_t)delta_ang_q14;
-		h->angle_filt_last_q14 = h->angle_filt_q14;
-    h->ang_vel_raw_q14 = (int32_t)vel_temp;
-    h->current = result[4];
-    h->current_filt = slide_avg_update(&h->current_slide, h->current, ANG_WIN_SIZE);
-   // TDD_VBAT_LOGE("current[%d]",h->current);
+    //int32_t delta_ang_q14 = h->angle_filt_q14 - h->angle_filt_last_q14;
+    //int64_t vel_temp = (int64_t)delta_ang_q14;
+	//h->angle_filt_last_q14 = h->angle_filt_q14;
+    //h->ang_vel_raw_q14 = (int32_t)vel_temp;
+    // TDD_VBAT_LOGE("current[%d]",h->current);
     //TDD_VBAT_LOGE("current_filt[%d]",h->current_filt);
 
 
     //角速度滑动滤波
-    h->ang_vel_filt_q14 = slide_avg_update(&h->vel_slide, h->ang_vel_raw_q14, ANG_WIN_SIZE);
+    //h->ang_vel_filt_q14 = slide_avg_update(&h->vel_slide, h->ang_vel_raw_q14, ANG_WIN_SIZE);
     //对外输出"相对复位点的位移"：filt(模角连续值) - offset(复位点模角)。
     //内部 filt/cont 始终保持模角连续，unwrap 基准不受复位点影响。
     return h->angle_filt_q14 - h->angle_offset_q14;
