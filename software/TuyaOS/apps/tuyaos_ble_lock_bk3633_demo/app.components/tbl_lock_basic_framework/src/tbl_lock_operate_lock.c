@@ -313,7 +313,9 @@ STATIC INT32_T manual_angle_idle_period_get(VOID_T)
 #define MANUAL_ANGLE_START_DELTA        (15)    //!< 单拍位移超过该值判为开始手动操作(度)
 #define MANUAL_ANGLE_STOP_DELTA         (3)     //!< 单拍位移小于该值视为静止(度)
 #define MANUAL_ANGLE_STOP_CNT           (40)    //!< 连续静止拍数(40*20ms=800ms)判定动作结束
-#define MANUAL_ANGLE_RESUME_TTL         (15)    //!< 结算后继续累积的宽限拍数(15*100ms=1.5s)
+#define MANUAL_ANGLE_RESUME_TTL         (45)    //!< 结算后继续累积的宽限拍数(45*100ms=4.5s)
+                                                //!< 覆盖"开锁→回一点→停顿几秒→关锁"的正常操作节奏，
+                                                //!< 之前1.5s太短，用户停顿3s后resume失效，第二段行程单独判定不达标
 #define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (3)     //!< 结算后的冷却拍数(约300ms，允许快速来回开关)
 
