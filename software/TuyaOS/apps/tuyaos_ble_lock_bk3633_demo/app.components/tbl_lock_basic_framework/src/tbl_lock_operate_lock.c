@@ -301,7 +301,7 @@ OPERATE_RET tbl_lock_motor_pause_immediately(UINT32_T duration)
 // 540/900度锁体(angle_open绝对值大)→500ms，减少轮询次数省电。
 STATIC INT32_T manual_angle_idle_period_get(VOID_T)
 {
-    if (abs(moto_drv_paras.angle_open) > 300) {
+    if (abs(moto_drv_paras.angle_open) > 1500 || abs(moto_drv_paras.angle_close) > 1500) {
         return MANUAL_ANGLE_IDLE_PERIOD_LONG_MS;
     }
     return MANUAL_ANGLE_IDLE_PERIOD_MS;
