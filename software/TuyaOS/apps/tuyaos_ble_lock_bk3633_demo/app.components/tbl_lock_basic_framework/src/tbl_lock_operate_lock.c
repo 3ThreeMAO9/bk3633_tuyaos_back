@@ -316,7 +316,7 @@ STATIC INT32_T manual_angle_idle_period_get(VOID_T)
 #define MANUAL_ANGLE_RESUME_TTL         (45)    //!< 结算后继续累积的宽限拍数(45*100ms=4.5s)
                                                 //!< 覆盖"开锁→回一点→停顿几秒→关锁"的正常操作节奏，
                                                 //!< 之前1.5s太短，用户停顿3s后resume失效，第二段行程单独判定不达标
-#define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (120)   //!< 未标定时认可一次开关锁的最小峰值行程
+#define MANUAL_ANGLE_SETTLE_TRAVEL_MIN  (180)   //!< 未标定时认可一次开关锁的最小峰值行程
 #define MANUAL_ANGLE_COOLDOWN_CNT       (3)     //!< 结算后的冷却拍数(约300ms，允许快速来回开关)
 
 // 唤醒后的 ADC 门槛：休眠前记录 4 路 ADC 原始值，唤醒后第一拍先比较绝对变化量。
@@ -364,7 +364,7 @@ STATIC INT32_T motor_manual_accept_travel(VOID_T)
     INT32_T accept = 0;
 
     if (s_manual_stroke_learn > 0) {
-        accept = s_manual_stroke_learn / 2;
+        accept = s_manual_stroke_learn / 3;
     }
 
     return (accept < MANUAL_ANGLE_SETTLE_TRAVEL_MIN) ? MANUAL_ANGLE_SETTLE_TRAVEL_MIN : accept;
