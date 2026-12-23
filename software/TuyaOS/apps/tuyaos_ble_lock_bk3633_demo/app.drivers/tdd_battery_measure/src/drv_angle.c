@@ -575,7 +575,7 @@ int32_t timer_50ms_angle_task(INT32_T *result)
     // 跳过TMR3081_CalcAngle(atan2查表)和3个slide_avg_update。
     // 阈值10：ADC原始值0~16384，SIN/COS差分≈±4000，10对应~0.5°，
     // 大于手动检测的角度门槛才判活动，避免噪声触发计算。
-    STATIC_CONST INT32_T IDLE_DELTA_THRESH_Q15 = 10;
+    static const int32_t IDLE_DELTA_THRESH_Q15 = 10;
     static int16_t s_last_result_X = 0, s_last_result_Y = 0;
     int32_t delta_X = (int32_t)result_X - (int32_t)s_last_result_X;
     int32_t delta_Y = (int32_t)result_Y - (int32_t)s_last_result_Y;
