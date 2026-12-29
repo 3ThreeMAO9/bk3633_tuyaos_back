@@ -309,9 +309,6 @@ VOID_T tuya_uart_irq_rx_cb(TUYA_UART_NUM_E port_id, VOID_T *buff, UINT16_T len)
     if (port_id == TUYA_UART_NUM_0) {
         tuya_ble_common_uart_receive_data(buff, len);
 
-        /* PCBA生产测试协议: 复用 log 脚 (UART0) 接收产测帧 */
-        pcba_test_uart_rx((UINT8_T *)buff, len);
-
 #if (configPDL_SIMULATOR_ENABLE)
         #if defined(TUYA_BLE_FEATURE_PRODUCT_TEST_ENABLE) && (TUYA_BLE_FEATURE_PRODUCT_TEST_ENABLE == 1)
         if (tuya_ble_internal_production_test_with_ble_flag_get() == 0) {

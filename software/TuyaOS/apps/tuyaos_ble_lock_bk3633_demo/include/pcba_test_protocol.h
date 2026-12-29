@@ -2,7 +2,8 @@
  * @file pcba_test_protocol.h
  * @brief 蓝牙锁PCBA生产测试协议 - 精简版(仅进/出测试模式)
  *
- * 串口: 复用本工程 log 脚 (TUYA_UART_NUM_0), 与 tuya_init_last 中已初始化的 UART 一致
+ * 串口: UART1 (TUYA_UART_NUM_1), 115200, 8N1
+ * 引脚: P16=RX, P17=TX (由底层 uart2_init 硬编码)
  * 帧格式: 5A [len] [cmd] [data...] [sum] 0D 0A
  *   len = 纯数据长度(不含cmd)
  *   sum = 全部字节(含帧头)之和 mod 256
@@ -22,8 +23,7 @@
 #define PCBA_ERR_WAIT          0x02
 
 /**
- * @brief 初始化PCBA测试协议模块
- *        注意: UART0 已在 tuya_init_last 中初始化, 此处只挂回调, 不重复 tal_uart_init
+ * @brief 初始化PCBA测试协议模块(tal_uart_init UART1 + 注册接收回调)
  */
 OPERATE_RET pcba_test_init(VOID_T);
 
@@ -31,10 +31,5 @@ OPERATE_RET pcba_test_init(VOID_T);
  * @brief 检查是否在PCBA产测模式
  */
 BOOL_T pcba_test_is_active(VOID_T);
-
-/**
- * @brief UART接收数据处理(由 tuya_uart_irq_rx_cb 转发)
- */
-VOID_T pcba_test_uart_rx(UINT8_T *data, UINT16_T len);
 
 #endif

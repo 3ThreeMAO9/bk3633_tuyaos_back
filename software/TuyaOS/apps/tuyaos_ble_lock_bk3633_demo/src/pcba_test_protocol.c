@@ -3,9 +3,9 @@
  * @brief 蓝牙锁PCBA生产测试协议 - 精简版(仅进/出测试模式)
  *
  * back 工程适配说明:
- *   - 复用本工程 log 脚 (TUYA_UART_NUM_0), UART 已在 tuya_init_last 中初始化
- *   - pcba_test_init() 仅注册接收回调入口, 实际 UART 数据由 tuya_uart_irq_rx_cb
- *     转发到 pcba_test_uart_rx() 进行帧解析
+ *   - 使用 UART1 (TUYA_UART_NUM_1), 115200, 8N1
+ *   - 引脚: P16=RX, P17=TX (由底层 uart2_init 硬编码)
+ *   - pcba_test_init() 负责 tal_uart_init + 注册接收回调
  */
 
 #include "pcba_test_protocol.h"
@@ -14,7 +14,8 @@
 #include "tal_log.h"
 #include "string.h"
 
-#define PCBA_UART_CHANNEL    TUYA_UART_NUM_0
+#define PCBA_UART_CHANNEL    TUYA_UART_NUM_1
+#define PCBA_UART_BAUD       115200
 
 #define PCBA_FRAME_HEAD      0x5A
 #define PCBA_FRAME_TAIL0     0x0D
@@ -119,8 +120,10 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
  ********************* uart rx callback *******************************
  **********************************************************************/
 
-VOID_T pcba_test_uart_rx(UINT8_T *data, UINT16_T len)
+STATIC VOID_T pcba_uart_rx_cb(TUYA_UART_NUM_E port_id, VOID_T *buff, UINT16_T len)
 {
+    UINT8_T *data = (UINT8_T *)buff;
+
     for (UINT16_T i = 0; i < len; i++) {
         if (s_rx_len == 0 && data[i] != PCBA_FRAME_HEAD) {
             continue;  /* 等待帧头 */
@@ -144,10 +147,27 @@ VOID_T pcba_test_uart_rx(UINT8_T *data, UINT16_T len)
 
 OPERATE_RET pcba_test_init(VOID_T)
 {
-    /* back 工程适配: UART0 已由 tuya_init_last 初始化, 此处不重复 tal_uart_init
-       实际接收数据通过 tuya_uart_irq_rx_cb 转发至 pcba_test_uart_rx */
+    TAL_UART_CFG_T cfg = {
+        .rx_buffer_size = 128,
+        .open_mode = O_BLOCK,
+        {
+            .baudrate = PCBA_UART_BAUD,
+            .parity   = TUYA_UART_PARITY_TYPE_NONE,
+            .databits = TUYA_UART_DATA_LEN_8BIT,
+            .stopbits = TUYA_UART_STOP_LEN_1BIT,
+            .flowctrl = TUYA_UART_FLOWCTRL_NONE,
+        }
+    };
 
-    TAL_PR_NOTICE("[PCBA] test protocol init, reuse uart%d", PCBA_UART_CHANNEL);
+    OPERATE_RET ret = tal_uart_init(PCBA_UART_CHANNEL, &cfg);
+    if (ret != OPRT_OK) {
+        TAL_PR_ERR("[PCBA] uart init fail: %d", ret);
+        return ret;
+    }
+
+    tal_uart_rx_reg_irq_cb(PCBA_UART_CHANNEL, pcba_uart_rx_cb);
+
+    TAL_PR_NOTICE("[PCBA] test protocol init, uart%d %d", PCBA_UART_CHANNEL, PCBA_UART_BAUD);
     return OPRT_OK;
 }
 
