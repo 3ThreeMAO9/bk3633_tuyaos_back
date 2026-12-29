@@ -238,13 +238,13 @@ VOID_T pcba_test_button_report(UINT8_T event_id)
     pcba_send_response(PCBA_CMD_BUTTON, data, 2);
     TAL_PR_NOTICE("[PCBA] button report: event=0x%02X", event_id);
 
-    /* RGB反馈: set=红, reset=蓝, 门磁=绿 */
+    /* RGB反馈: set=红, reset=蓝, 门磁=绿 (使用驱动通道号) */
     tdd_lighting_set_led_brightness_unified(0);  /* 先全灭 */
     if (event_id == 0x01) {
-        tdd_lighting_set_led_brightness_independent(LED_RED_ID, 100);
+        tdd_lighting_set_led_brightness_independent(LED_RED_LIGHT_CH, 100);
     } else if (event_id == 0x02) {
-        tdd_lighting_set_led_brightness_independent(LED_BLUE_ID, 100);
+        tdd_lighting_set_led_brightness_independent(LED_BLUE_LIGHT_CH, 100);
     } else if (event_id == 0x03) {
-        tdd_lighting_set_led_brightness_independent(LED_GREEN_ID, 100);
+        tdd_lighting_set_led_brightness_independent(LED_GREEN_LIGHT_CH, 100);
     }
 }

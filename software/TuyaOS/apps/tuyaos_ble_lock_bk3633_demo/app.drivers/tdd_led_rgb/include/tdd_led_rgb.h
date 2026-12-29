@@ -28,6 +28,11 @@ extern "C" {
 #define LED_GREEN_ID_BIT                0x02
 #define LED_BLUE_ID_BIT                 0x04
 
+/* 驱动内部通道号 (tdd_led_rgb.c 中 __get_rgb_pin_id 使用) */
+#define LED_BLUE_LIGHT_CH               ( 12 )
+#define LED_RED_LIGHT_CH                ( 13 )
+#define LED_GREEN_LIGHT_CH             ( 14 )
+
 /***********************************************************************
  ********************* struct ******************************************
  **********************************************************************/
