@@ -229,200 +229,204 @@ VOID_T tbl_lock_button_sensor_event_handler(smartlock_evt_param_t *event)
         bs_msg_t *button_sensor_msg = (bs_msg_t *)&(event->button_sensor_msg);
         app_lock_log_info("rcv button sensor, bs_id->[%d] stu->[%d]", button_sensor_msg->pin_no, button_sensor_msg->button_action);
 
-        /* PCBA产测: set/reset/门磁 仅在按键测试激活时响应
-         * - 按键测试激活: 上报 event_id + 播放声光反馈
-         * - 其他任何状态(产测未激活/非产测模式): 静默丢弃, 无上报、无声光、无实际功能 */
+        /* PCBA产测: set/reset/门磁 任何动作都拦截, 不执行原有功能
+         * - 产测+按键测试激活: PUSH(set/reset)或电平变化(门磁)时上报event_id + 播放SOUND_OPERATE_SUCCESS
+         * - 其他任何状态: 静默丢弃, 无上报、无声光、无配网/电机/门磁功能 */
         {
             UINT8_T event_id = 0;
+            BOOL_T  is_pcba_pin = FALSE;
             switch (button_sensor_msg->pin_no) {
-                case BUTTON_SNESOR_FUNCTION:   /* button 1 = set键 */
+                case BUTTON_SNESOR_FUNCTION:        /* button 1 = set键 */
+                    is_pcba_pin = TRUE;
                     if (button_sensor_msg->button_action == BUTTON_PUSH) event_id = 0x01;
                     break;
-                case BUTTON_SENSOR_FRONT_HANDLE:  /* button 2 = reset键 */
+                case BUTTON_SENSOR_FRONT_HANDLE:    /* button 2 = reset键 */
+                    is_pcba_pin = TRUE;
                     if (button_sensor_msg->button_action == BUTTON_PUSH) event_id = 0x02;
                     break;
-                case BUTTON_SENSOR_BACK_HANDLE:   /* button 3 = 门磁 */
-                    event_id = 0x03;  /* 门磁电平变化即上报 */
+                case BUTTON_SENSOR_BACK_HANDLE:     /* button 3 = 门磁 */
+                    is_pcba_pin = TRUE;
+                    event_id = 0x03;               /* 门磁电平变化即上报 */
                     break;
                 default:
                     break;
             }
-            if (event_id != 0) {
-                if (pcba_test_is_active() && pcba_test_button_test_active()) {
+            if (is_pcba_pin) {
+                if (event_id != 0 && pcba_test_is_active() && pcba_test_button_test_active()) {
                     pcba_test_button_report(event_id);
-                    tdl_voice_ops.playback_sound(SOUND_KEY_PRESS, 1);
+                    tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
                 }
                 return;  /* 拦截实际功能(配网/电机/门磁自动上锁/声光等) */
             }
         }
 
-        switch (button_sensor_msg->pin_no) {
-#if (BUTTON_SENSOR_TAMPER)
-            case BUTTON_SENSOR_TAMPER: {
-                /*if button tamper is pulled(actually released) event */
-                if (button_sensor_msg->button_action == BUTTON_RELEASE) {
+//         switch (button_sensor_msg->pin_no) {
+// #if (BUTTON_SENSOR_TAMPER)
+//             case BUTTON_SENSOR_TAMPER: {
+//                 /*if button tamper is pulled(actually released) event */
+//                 if (button_sensor_msg->button_action == BUTTON_RELEASE) {
 
-                } else if (button_sensor_msg->button_action == BUTTON_PUSH) {
-                    if ((!tysl_app_mgt_data.lock_stu.bits1.tamper_alarm_stu) && (tysl_app_mgt_data.lock_stu.bits1.tamper_alarm_func)) {
-                        app_lock_log_info("button sensor tamper alarm occured");
-                        loop_alarm_stu_clear_cb();
-                        tysl_app_mgt_data.lock_stu.bits1.tamper_alarm_stu = TRUE;
+//                 } else if (button_sensor_msg->button_action == BUTTON_PUSH) {
+//                     if ((!tysl_app_mgt_data.lock_stu.bits1.tamper_alarm_stu) && (tysl_app_mgt_data.lock_stu.bits1.tamper_alarm_func)) {
+//                         app_lock_log_info("button sensor tamper alarm occured");
+//                         loop_alarm_stu_clear_cb();
+//                         tysl_app_mgt_data.lock_stu.bits1.tamper_alarm_stu = TRUE;
 
-                        uint8_t alarm_stu = TRUE;
-                        tbl_lock_storage_write_cfg_info(CFG_INFO_LOCK_TAMPER_ALARM_STU_ADDR, &alarm_stu, 1);
+//                         uint8_t alarm_stu = TRUE;
+//                         tbl_lock_storage_write_cfg_info(CFG_INFO_LOCK_TAMPER_ALARM_STU_ADDR, &alarm_stu, 1);
 
-                        tbl_lock_record_push_alarm_record(ALARM_TAMPER_ALARM);
-                        interactive_alarm_tamper_switch_broken();
-                    }
-                }
-            } break;
-#endif
+//                         tbl_lock_record_push_alarm_record(ALARM_TAMPER_ALARM);
+//                         interactive_alarm_tamper_switch_broken();
+//                     }
+//                 }
+//             } break;
+// #endif
 
-#if (BUTTON_SNESOR_FUNCTION)
-            case BUTTON_SNESOR_FUNCTION: {
-                /* trigger start adv by key */
-                if (button_sensor_msg->button_action == BUTTON_PUSH) {
-                    tdl_voice_ops.playback_sound(SOUND_KEY_PRESS, 1);
-                    local_reset_factory_timer_reset(5000);
-                } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
-                    local_reset_factory_timer_stop();
+// #if (BUTTON_SNESOR_FUNCTION)
+//             case BUTTON_SNESOR_FUNCTION: {
+//                 /* trigger start adv by key */
+//                 if (button_sensor_msg->button_action == BUTTON_PUSH) {
+//                     tdl_voice_ops.playback_sound(SOUND_KEY_PRESS, 1);
+//                     local_reset_factory_timer_reset(5000);
+//                 } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
+//                     local_reset_factory_timer_stop();
 
-                    /* current status is local reset factory, so binding ignore */
-                    if (tysl_app_mgt_data.local_reset_factory_stage == KEY_LONG_PRESSED || \
-                        tysl_app_mgt_data.local_reset_factory_stage == ADMIN_PERMIT_AUTH) {
-                        app_lock_log_info("local reset factory stage: %d", tysl_app_mgt_data.local_reset_factory_stage);
-                        return;
-                    }
+//                     /* current status is local reset factory, so binding ignore */
+//                     if (tysl_app_mgt_data.local_reset_factory_stage == KEY_LONG_PRESSED || \
+//                         tysl_app_mgt_data.local_reset_factory_stage == ADMIN_PERMIT_AUTH) {
+//                         app_lock_log_info("local reset factory stage: %d", tysl_app_mgt_data.local_reset_factory_stage);
+//                         return;
+//                     }
 
-                    tbl_lock_trigger_enter_binding_network_status();
-                }
-            } break;
-#endif
+//                     tbl_lock_trigger_enter_binding_network_status();
+//                 }
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_FRONT_HANDLE)
-            case BUTTON_SENSOR_FRONT_HANDLE: {
-                if (button_sensor_msg->button_action == BUTTON_PUSH) {
-                    //local_reset_factory_timer_reset(3000);
-                    tdl_voice_ops.playback_sound(SOUND_KEY_PRESS, 1);
-                } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
-                    local_reset_factory_timer_stop();
-                    extern uint8_t cal_motor_step;
-                    if(cal_motor_step)return;
-                    //tbl_lock_lock_motor_control(OPEN_LOCK_KEEP);
-                    tuya_smartlock_operate_doorlock(TRUE, OPEN_LOCK_KEEP, AUTHENTICATION_TYPE_INSIDE_HANDLE, 0xffff);
-                }
-            } break;
-#endif
+// #if (BUTTON_SENSOR_FRONT_HANDLE)
+//             case BUTTON_SENSOR_FRONT_HANDLE: {
+//                 if (button_sensor_msg->button_action == BUTTON_PUSH) {
+//                     //local_reset_factory_timer_reset(3000);
+//                     tdl_voice_ops.playback_sound(SOUND_KEY_PRESS, 1);
+//                 } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
+//                     local_reset_factory_timer_stop();
+//                     extern uint8_t cal_motor_step;
+//                     if(cal_motor_step)return;
+//                     //tbl_lock_lock_motor_control(OPEN_LOCK_KEEP);
+//                     tuya_smartlock_operate_doorlock(TRUE, OPEN_LOCK_KEEP, AUTHENTICATION_TYPE_INSIDE_HANDLE, 0xffff);
+//                 }
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_BACK_HANDLE)
-            case BUTTON_SENSOR_BACK_HANDLE: {
-                if (button_sensor_msg->button_action == BUTTON_PUSH) {
-                    if(tdl_motor_ops.get_speed()==0)
-                    {
-                        local_reset_factory_timer_reset(2000);
-                        tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);    
-                    }
-                } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
-                    local_reset_factory_timer_stop();
-                }
-//                if(tdl_motor_ops.get_speed()==0)
-//                {
-//                    dp_data[0] = (button_sensor_msg->button_action == BUTTON_PUSH) ? (DOOR_STU_CLOSED): (DOOR_STU_OPENED);
-//                    tbl_lock_dp_object_report(TUYA_DP_STATUS_DOOR_STU, DT_ENUM, dp_data, 1);//
-//                }
-            } break;
-#endif
+// #if (BUTTON_SENSOR_BACK_HANDLE)
+//             case BUTTON_SENSOR_BACK_HANDLE: {
+//                 if (button_sensor_msg->button_action == BUTTON_PUSH) {
+//                     if(tdl_motor_ops.get_speed()==0)
+//                     {
+//                         local_reset_factory_timer_reset(2000);
+//                         tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);    
+//                     }
+//                 } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
+//                     local_reset_factory_timer_stop();
+//                 }
+// //                if(tdl_motor_ops.get_speed()==0)
+// //                {
+// //                    dp_data[0] = (button_sensor_msg->button_action == BUTTON_PUSH) ? (DOOR_STU_CLOSED): (DOOR_STU_OPENED);
+// //                    tbl_lock_dp_object_report(TUYA_DP_STATUS_DOOR_STU, DT_ENUM, dp_data, 1);//
+// //                }
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_CHILD_LOCK)
-            case BUTTON_SENSOR_CHILD_LOCK: {
-                /* For example, sync latch state to app */
-                dp_data[0] = (button_sensor_msg->button_action == BUTTON_RELEASE) ? (TRUE) : (FALSE);
-                tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_CHILD_LOCK_STU, DT_BOOL, dp_data, 1);
-            } break;
-#endif
+// #if (BUTTON_SENSOR_CHILD_LOCK)
+//             case BUTTON_SENSOR_CHILD_LOCK: {
+//                 /* For example, sync latch state to app */
+//                 dp_data[0] = (button_sensor_msg->button_action == BUTTON_RELEASE) ? (TRUE) : (FALSE);
+//                 tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_CHILD_LOCK_STU, DT_BOOL, dp_data, 1);
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_DOORBELL)
-            case BUTTON_SENSOR_DOORBELL: {
-                tbl_lock_doorbell_call_handler();
-            } break;
-#endif
+// #if (BUTTON_SENSOR_DOORBELL)
+//             case BUTTON_SENSOR_DOORBELL: {
+//                 tbl_lock_doorbell_call_handler();
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_MACHINE_ANTI_LOCK && configSUPPORT_MECHANICAL_ANTILOCK)
-            case BUTTON_SENSOR_MACHINE_ANTI_LOCK: {
-                /* For example, sync indoor machine anti lock state to app */
-                dp_data[0] = (button_sensor_msg->button_action == BUTTON_PUSH) ? (TRUE) : (FALSE);
-                tysl_app_mgt_data.mechanical_anti_lock_stu = dp_data[0];
-                tysl_app_mgt_data.lock_stu.bits1.safety_tongue_stu = TRUE;
+// #if (BUTTON_SENSOR_MACHINE_ANTI_LOCK && configSUPPORT_MECHANICAL_ANTILOCK)
+//             case BUTTON_SENSOR_MACHINE_ANTI_LOCK: {
+//                 /* For example, sync indoor machine anti lock state to app */
+//                 dp_data[0] = (button_sensor_msg->button_action == BUTTON_PUSH) ? (TRUE) : (FALSE);
+//                 tysl_app_mgt_data.mechanical_anti_lock_stu = dp_data[0];
+//                 tysl_app_mgt_data.lock_stu.bits1.safety_tongue_stu = TRUE;
 
-                tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_INDOOR_ANTI_LOCK_STU, DT_BOOL, dp_data, 1);
-            } break;
-#endif
+//                 tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_INDOOR_ANTI_LOCK_STU, DT_BOOL, dp_data, 1);
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_ELECTRIC_ANTI_LOCK && configSUPPORT_ELECT_ANTILOCK)
-            case BUTTON_SENSOR_ELECTRIC_ANTI_LOCK: {
-                if (button_sensor_msg->button_action == BUTTON_PUSH) {
-                    electronic_anti_lock_timer_reset();
-                } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
-                    electronic_anti_lock_timer_stop();
-                }
-            } break;
-#endif
+// #if (BUTTON_SENSOR_ELECTRIC_ANTI_LOCK && configSUPPORT_ELECT_ANTILOCK)
+//             case BUTTON_SENSOR_ELECTRIC_ANTI_LOCK: {
+//                 if (button_sensor_msg->button_action == BUTTON_PUSH) {
+//                     electronic_anti_lock_timer_reset();
+//                 } else if (button_sensor_msg->button_action == BUTTON_RELEASE) {
+//                     electronic_anti_lock_timer_stop();
+//                 }
+//             } break;
+// #endif
 
-#if (LATCH_TYPE_WITH_BUTTON_SENSOR)
-#if (BUTTON_SENSOR_MAIN_LATCH_TONGUE)
-            case BUTTON_SENSOR_MAIN_LATCH_TONGUE: {
-                /* For example, sync main latch state to app */
-                dp_data[0] = (button_sensor_msg->button_action == BUTTON_RELEASE) ? (TRUE) : (FALSE);
-                tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_LIFT_LATCH_STU, DT_BOOL, dp_data, 1);
-            } break;
-#endif
+// #if (LATCH_TYPE_WITH_BUTTON_SENSOR)
+// #if (BUTTON_SENSOR_MAIN_LATCH_TONGUE)
+//             case BUTTON_SENSOR_MAIN_LATCH_TONGUE: {
+//                 /* For example, sync main latch state to app */
+//                 dp_data[0] = (button_sensor_msg->button_action == BUTTON_RELEASE) ? (TRUE) : (FALSE);
+//                 tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_LIFT_LATCH_STU, DT_BOOL, dp_data, 1);
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_OBLIQUE_TONGUE)
-            case BUTTON_SENSOR_OBLIQUE_TONGUE: {
-            } break;
-#endif
+// #if (BUTTON_SENSOR_OBLIQUE_TONGUE)
+//             case BUTTON_SENSOR_OBLIQUE_TONGUE: {
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_TRIANGLE_TONGUE)
-            case BUTTON_SENSOR_TRIANGLE_TONGUE: {
-                /* For example, sync latch state to app */
-                dp_data[0] = (button_sensor_msg->button_action == BUTTON_PUSH) ? (DOOR_STU_CLOSED): (DOOR_STU_OPENED);
-                tbl_lock_dp_object_report(TUYA_DP_STATUS_DOOR_STU, DT_ENUM, dp_data, 1);//
-            } break;
-#endif
+// #if (BUTTON_SENSOR_TRIANGLE_TONGUE)
+//             case BUTTON_SENSOR_TRIANGLE_TONGUE: {
+//                 /* For example, sync latch state to app */
+//                 dp_data[0] = (button_sensor_msg->button_action == BUTTON_PUSH) ? (DOOR_STU_CLOSED): (DOOR_STU_OPENED);
+//                 tbl_lock_dp_object_report(TUYA_DP_STATUS_DOOR_STU, DT_ENUM, dp_data, 1);//
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_SAFETY_TONGUE)
-            case BUTTON_SENSOR_SAFETY_TONGUE: {
-                /* For example, sync latch state to app */
-                dp_data[0] = (button_sensor_msg->button_action == BUTTON_RELEASE) ? (TRUE) : (FALSE);
-                tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_SAFETY_TONGUE_STU, DT_BOOL, dp_data, 1);
-            } break;
-#endif
+// #if (BUTTON_SENSOR_SAFETY_TONGUE)
+//             case BUTTON_SENSOR_SAFETY_TONGUE: {
+//                 /* For example, sync latch state to app */
+//                 dp_data[0] = (button_sensor_msg->button_action == BUTTON_RELEASE) ? (TRUE) : (FALSE);
+//                 tbl_lock_dp_object_force_report(TRUE, TUYA_DP_STATUS_SAFETY_TONGUE_STU, DT_BOOL, dp_data, 1);
+//             } break;
+// #endif
 
-#if (BUTTON_SENSOR_MECHANICAL_KEY)
-            case BUTTON_SENSOR_MECHANICAL_KEY: {
-                /* For example, push mechanical key unlock record */
-                if (button_sensor_msg->button_action == BUTTON_PUSH)
-                    tbl_lock_record_push_auth_record(0xFF, AUTHENTICATION_TYPE_MECHANICAL_KEY, 0);
-            } break;
-#endif
-#endif // (LATCH_TYPE_WITH_BUTTON_SENSOR)
+// #if (BUTTON_SENSOR_MECHANICAL_KEY)
+//             case BUTTON_SENSOR_MECHANICAL_KEY: {
+//                 /* For example, push mechanical key unlock record */
+//                 if (button_sensor_msg->button_action == BUTTON_PUSH)
+//                     tbl_lock_record_push_auth_record(0xFF, AUTHENTICATION_TYPE_MECHANICAL_KEY, 0);
+//             } break;
+// #endif
+// #endif // (LATCH_TYPE_WITH_BUTTON_SENSOR)
 
-            default:
-                break;
-        }
-    } else if (event->sub_evt == BS_SUB_EVT_ELECTRIC_ANTI_PRESSED) {
-#if (configSUPPORT_ELECT_ANTILOCK)
-        UINT8_T anti_lock_stu = !tysl_app_mgt_data.electric_anti_lock_stu;
+//             default:
+//                 break;
+//         }
+//     } else if (event->sub_evt == BS_SUB_EVT_ELECTRIC_ANTI_PRESSED) {
+// #if (configSUPPORT_ELECT_ANTILOCK)
+//         UINT8_T anti_lock_stu = !tysl_app_mgt_data.electric_anti_lock_stu;
 
-        tbl_lock_settings_elec_anti_lock_mode(anti_lock_stu);
+//         tbl_lock_settings_elec_anti_lock_mode(anti_lock_stu);
 
-        if (anti_lock_stu) {
-            interactive_electronic_anti_lock_opened();
-        } else {
-            interactive_electronic_anti_lock_closed();
-        }
-#endif
-    }
+//         if (anti_lock_stu) {
+//             interactive_electronic_anti_lock_opened();
+//         } else {
+//             interactive_electronic_anti_lock_closed();
+//         }
+// #endif
+//     }
 }
 
 #if (!configPDL_SIMULATOR_ENABLE)
