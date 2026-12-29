@@ -229,8 +229,8 @@ VOID_T tbl_lock_button_sensor_event_handler(smartlock_evt_param_t *event)
         bs_msg_t *button_sensor_msg = (bs_msg_t *)&(event->button_sensor_msg);
         app_lock_log_info("rcv button sensor, bs_id->[%d] stu->[%d]", button_sensor_msg->pin_no, button_sensor_msg->button_action);
 
-        /* PCBA产测: 按键测试模式下拦截 set/reset/门磁, 上报后不执行实际功能 */
-        if (pcba_test_is_active() && pcba_test_button_test_active()) {
+        /* PCBA产测: 产测模式下 set/reset/门磁 全部拦截, 不响应、不发声、不亮灯 */
+        if (pcba_test_is_active()) {
             UINT8_T event_id = 0;
             switch (button_sensor_msg->pin_no) {
                 case BUTTON_SNESOR_FUNCTION:   /* button 1 = set键 */
@@ -246,8 +246,11 @@ VOID_T tbl_lock_button_sensor_event_handler(smartlock_evt_param_t *event)
                     break;
             }
             if (event_id != 0) {
-                pcba_test_button_report(event_id);
-                return;  /* 拦截实际功能 */
+                /* 仅按键测试激活时才上报, 否则静默丢弃 */
+                if (pcba_test_button_test_active()) {
+                    pcba_test_button_report(event_id);
+                }
+                return;  /* 拦截实际功能(配网/电机/门磁自动上锁/声光等) */
             }
         }
 

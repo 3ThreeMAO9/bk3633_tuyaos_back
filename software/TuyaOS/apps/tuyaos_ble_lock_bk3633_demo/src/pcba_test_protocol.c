@@ -83,6 +83,13 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
 
     UINT8_T data_len = frame[1];
     UINT8_T cmd = frame[2];
+
+    /* 收到其他指令时打断按键测试激活态(0x05自身除外) */
+    if (s_button_test_active && cmd != PCBA_CMD_BUTTON) {
+        TAL_PR_NOTICE("[PCBA] button test interrupted by cmd 0x%02X", cmd);
+        s_button_test_active = FALSE;
+    }
+
     UINT16_T total = 2 + 1 + data_len + 1 + 2;  /* head+len + cmd + data + sum + tail */
 
     if (len < total) return;
@@ -116,14 +123,17 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
 
         case PCBA_CMD_BUTTON: {
             /* 2.5 按键检测: 5A 01 05
-             * 回复等待操作: 5A 01 85 02 (等待按键触发)
-             * 按键触发后主动上报: 5A 01 85 [event_id]
+             * 回复等待操作: 5A 02 85 02 00 (等待按键触发, event_id=0表示等待)
+             * 按键触发后主动上报: 5A 02 85 [err] [event_id]
              *   event_id = 0x01=set键, 0x02=reset键, 0x03=门磁
+             * 激活后持续拦截上报, 直到收到其他指令打断
              */
             TAL_PR_NOTICE("[PCBA] button test start");
             s_button_test_active = TRUE;
-            UINT8_T err = PCBA_ERR_WAIT;
-            pcba_send_response(PCBA_CMD_BUTTON, &err, 1);
+            UINT8_T data[2];
+            data[0] = PCBA_ERR_WAIT;
+            data[1] = 0x00;  /* 等待操作 */
+            pcba_send_response(PCBA_CMD_BUTTON, data, 2);
             break;
         }
         default:
@@ -201,8 +211,12 @@ VOID_T pcba_test_button_report(UINT8_T event_id)
 {
     if (!s_in_test_mode || !s_button_test_active) return;
 
-    /* 主动上报: 5A 01 85 [event_id] [sum] 0D 0A */
-    pcba_send_response(PCBA_CMD_BUTTON, &event_id, 1);
+    /* 主动上报: 5A 02 85 [err] [event_id] [sum] 0D 0A
+     * err=0x00(OK), event_id=0x01/0x02/0x03
+     * 上报后保持激活态, 直到收到其他指令打断 */
+    UINT8_T data[2];
+    data[0] = PCBA_ERR_OK;
+    data[1] = event_id;
+    pcba_send_response(PCBA_CMD_BUTTON, data, 2);
     TAL_PR_NOTICE("[PCBA] button report: event=0x%02X", event_id);
-    s_button_test_active = FALSE;  /* 上报完成, 等待下次指令 */
 }
