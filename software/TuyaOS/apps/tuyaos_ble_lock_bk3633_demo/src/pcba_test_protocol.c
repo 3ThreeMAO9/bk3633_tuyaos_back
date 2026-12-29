@@ -482,28 +482,21 @@ OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T)
     tkl_gpio_irq_disable(TUYA_GPIO_NUM_16);
     tkl_gpio_deinit(TUYA_GPIO_NUM_16);
 
-    /* deinit旧UART, 重新init让驱动重新配置引脚为UART功能 */
-    tal_uart_deinit(PCBA_UART_CHANNEL);
-
-    TAL_UART_CFG_T cfg = {
-        .rx_buffer_size = 128,
-        .open_mode = O_BLOCK,
-        {
-            .baudrate = PCBA_UART_BAUD,
-            .parity   = TUYA_UART_PARITY_TYPE_NONE,
-            .databits = TUYA_UART_DATA_LEN_8BIT,
-            .stopbits = TUYA_UART_STOP_LEN_1BIT,
-            .flowctrl = TUYA_UART_FLOWCTRL_NONE,
-        }
+    /* 唤醒后重新init UART1: tkl_uart_init 会调用 uart2_init() 重新配置引脚为UART功能
+     * 并设置 tkl_uart2_is_init=TRUE, 这样 tal_uart_rx_reg_irq_cb 才能正常工作 */
+    TUYA_UART_BASE_CFG_T uart_cfg = {
+        .baudrate = PCBA_UART_BAUD,
+        .parity   = TUYA_UART_PARITY_TYPE_NONE,
+        .databits = TUYA_UART_DATA_LEN_8BIT,
+        .stopbits = TUYA_UART_STOP_LEN_1BIT,
+        .flowctrl = TUYA_UART_FLOWCTRL_NONE,
     };
-    OPERATE_RET ret = tal_uart_init(PCBA_UART_CHANNEL, &cfg);
-    if (ret != OPRT_OK) {
-        TAL_PR_ERR("[PCBA] uart restore init fail: %d", ret);
-        return ret;
-    }
+    tkl_uart_init(PCBA_UART_CHANNEL, &uart_cfg);
+
+    /* 重新注册接收回调 */
     tal_uart_rx_reg_irq_cb(PCBA_UART_CHANNEL, pcba_uart_rx_cb);
 
-    TAL_PR_NOTICE("[PCBA] uart1 restored after wakeup");
+    TAL_PR_NOTICE("[PCBA] uart1 restored after wakeup, baud=%d", PCBA_UART_BAUD);
     return OPRT_OK;
 }
 
