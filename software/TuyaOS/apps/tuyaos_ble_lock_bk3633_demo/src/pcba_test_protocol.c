@@ -27,6 +27,7 @@ STATIC UINT8_T  s_rx_buf[PCBA_RX_BUF_SIZE];
 STATIC UINT16_T s_rx_len = 0;
 
 STATIC BOOL_T s_in_test_mode = FALSE;
+STATIC BOOL_T s_button_test_active = FALSE; /* 按键测试项激活 */
 
 /***********************************************************************
  ********************* uart send **************************************
@@ -101,13 +102,28 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             /* data[0] = 工位号: 0x01 = 进入, 0x02 = 退出 */
             if (payload[0] == 0x01) {
                 s_in_test_mode = TRUE;
+                s_button_test_active = FALSE;
                 TAL_PR_NOTICE("[PCBA] enter test mode");
             } else if (payload[0] == 0x02) {
                 s_in_test_mode = FALSE;
+                s_button_test_active = FALSE;
                 TAL_PR_NOTICE("[PCBA] exit test mode");
             }
             UINT8_T err = PCBA_ERR_OK;
             pcba_send_response(PCBA_CMD_ENTER_TEST, &err, 1);
+            break;
+        }
+
+        case PCBA_CMD_BUTTON: {
+            /* 2.5 按键检测: 5A 01 05
+             * 回复等待操作: 5A 01 85 02 (等待按键触发)
+             * 按键触发后主动上报: 5A 01 85 [event_id]
+             *   event_id = 0x01=set键, 0x02=reset键, 0x03=门磁
+             */
+            TAL_PR_NOTICE("[PCBA] button test start");
+            s_button_test_active = TRUE;
+            UINT8_T err = PCBA_ERR_WAIT;
+            pcba_send_response(PCBA_CMD_BUTTON, &err, 1);
             break;
         }
         default:
@@ -174,4 +190,19 @@ OPERATE_RET pcba_test_init(VOID_T)
 BOOL_T pcba_test_is_active(VOID_T)
 {
     return s_in_test_mode;
+}
+
+BOOL_T pcba_test_button_test_active(VOID_T)
+{
+    return s_button_test_active;
+}
+
+VOID_T pcba_test_button_report(UINT8_T event_id)
+{
+    if (!s_in_test_mode || !s_button_test_active) return;
+
+    /* 主动上报: 5A 01 85 [event_id] [sum] 0D 0A */
+    pcba_send_response(PCBA_CMD_BUTTON, &event_id, 1);
+    TAL_PR_NOTICE("[PCBA] button report: event=0x%02X", event_id);
+    s_button_test_active = FALSE;  /* 上报完成, 等待下次指令 */
 }

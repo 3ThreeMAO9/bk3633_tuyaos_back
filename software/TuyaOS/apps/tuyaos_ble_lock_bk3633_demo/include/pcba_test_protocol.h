@@ -16,6 +16,7 @@
 
 /* 命令码 */
 #define PCBA_CMD_ENTER_TEST    0x01   /* 进入/退出测试模式 */
+#define PCBA_CMD_BUTTON        0x05   /* 2.5 按键检测 */
 
 /* 错误码 */
 #define PCBA_ERR_OK            0x00
@@ -31,5 +32,16 @@ OPERATE_RET pcba_test_init(VOID_T);
  * @brief 检查是否在PCBA产测模式
  */
 BOOL_T pcba_test_is_active(VOID_T);
+
+/**
+ * @brief 检查按键测试项是否激活
+ */
+BOOL_T pcba_test_button_test_active(VOID_T);
+
+/**
+ * @brief 按键触发时上报(由 button_sensor 事件拦截调用)
+ * @param[in] event_id  0x01=set键, 0x02=reset键, 0x03=门磁
+ */
+VOID_T pcba_test_button_report(UINT8_T event_id);
 
 #endif

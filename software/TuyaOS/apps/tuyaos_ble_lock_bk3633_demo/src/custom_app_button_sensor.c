@@ -13,6 +13,7 @@
 #if (configUSE_BUTTON_SENSOR_MODULE)
 #include "tdl_lock_port.h"
 #include "tbl_lock_include.h"
+#include "pcba_test_protocol.h"
 #if (configUSE_M2M_MODULE)
 #include "tuya_m2m_include.h"
 #endif
@@ -227,6 +228,28 @@ VOID_T tbl_lock_button_sensor_event_handler(smartlock_evt_param_t *event)
     if (event->sub_evt == BS_SUB_EVT_MSG) {
         bs_msg_t *button_sensor_msg = (bs_msg_t *)&(event->button_sensor_msg);
         app_lock_log_info("rcv button sensor, bs_id->[%d] stu->[%d]", button_sensor_msg->pin_no, button_sensor_msg->button_action);
+
+        /* PCBA产测: 按键测试模式下拦截 set/reset/门磁, 上报后不执行实际功能 */
+        if (pcba_test_is_active() && pcba_test_button_test_active()) {
+            UINT8_T event_id = 0;
+            switch (button_sensor_msg->pin_no) {
+                case BUTTON_SNESOR_FUNCTION:   /* button 1 = set键 */
+                    if (button_sensor_msg->button_action == BUTTON_PUSH) event_id = 0x01;
+                    break;
+                case BUTTON_SENSOR_FRONT_HANDLE:  /* button 2 = reset键 */
+                    if (button_sensor_msg->button_action == BUTTON_PUSH) event_id = 0x02;
+                    break;
+                case BUTTON_SENSOR_BACK_HANDLE:   /* button 3 = 门磁 */
+                    event_id = 0x03;  /* 门磁电平变化即上报 */
+                    break;
+                default:
+                    break;
+            }
+            if (event_id != 0) {
+                pcba_test_button_report(event_id);
+                return;  /* 拦截实际功能 */
+            }
+        }
 
         switch (button_sensor_msg->pin_no) {
 #if (BUTTON_SENSOR_TAMPER)
