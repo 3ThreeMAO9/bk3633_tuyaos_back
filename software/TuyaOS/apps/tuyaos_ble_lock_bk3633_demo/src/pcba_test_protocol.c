@@ -368,6 +368,13 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
                 TAL_PR_NOTICE("[PCBA] uart1 rx wakeup irq enabled");
             }
 
+            /* 停止角度传感器轮询定时器, 避免休眠后定时器回调触发ADC读取 */
+            {
+                extern VOID_T motor_rotate_measure_mag_angle_timer_stop(VOID_T);
+                motor_rotate_measure_mag_angle_timer_stop();
+                TAL_PR_NOTICE("[PCBA] angle sensor timer stopped");
+            }
+
             /* 强制进入深度睡眠 */
             TAL_PR_NOTICE("[PCBA] force enter sleep");
             extern dev_lp_mgr_ops_t dev_lp_mgr_ops;
