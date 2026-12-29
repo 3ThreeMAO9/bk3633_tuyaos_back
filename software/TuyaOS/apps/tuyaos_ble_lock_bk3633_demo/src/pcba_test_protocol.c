@@ -478,22 +478,13 @@ STATIC VOID_T pcba_uart_rx_cb(TUYA_UART_NUM_E port_id, VOID_T *buff, UINT16_T le
 /* 唤醒后P16从GPIO切回UART1 RX */
 OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T)
 {
+    /* 先解除GPIO配置 */
     tkl_gpio_irq_disable(TUYA_GPIO_NUM_16);
-    tkl_gpio_irq_deinit(TUYA_GPIO_NUM_16);
     tkl_gpio_deinit(TUYA_GPIO_NUM_16);
 
-    /* remap uart pins back to UART1 */
-    typedef struct {
-        UINT32_T tx;
-        UINT32_T rx;
-    } TKL_UART_IO_T;
-    TKL_UART_IO_T uart_io = {
-        .tx = TUYA_GPIO_NUM_17,
-        .rx = TUYA_GPIO_NUM_16,
-    };
-    tkl_uart_ioctl(PCBA_UART_CHANNEL, 0, &uart_io);
+    /* deinit旧UART, 重新init让驱动重新配置引脚为UART功能 */
+    tal_uart_deinit(PCBA_UART_CHANNEL);
 
-    /* 重新初始化UART1 */
     TAL_UART_CFG_T cfg = {
         .rx_buffer_size = 128,
         .open_mode = O_BLOCK,
@@ -505,7 +496,11 @@ OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T)
             .flowctrl = TUYA_UART_FLOWCTRL_NONE,
         }
     };
-    tal_uart_init(PCBA_UART_CHANNEL, &cfg);
+    OPERATE_RET ret = tal_uart_init(PCBA_UART_CHANNEL, &cfg);
+    if (ret != OPRT_OK) {
+        TAL_PR_ERR("[PCBA] uart restore init fail: %d", ret);
+        return ret;
+    }
     tal_uart_rx_reg_irq_cb(PCBA_UART_CHANNEL, pcba_uart_rx_cb);
 
     TAL_PR_NOTICE("[PCBA] uart1 restored after wakeup");
