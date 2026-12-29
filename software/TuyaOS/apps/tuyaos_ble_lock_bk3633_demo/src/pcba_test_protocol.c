@@ -367,28 +367,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
                 TAL_PR_NOTICE("[PCBA] angle sensor timer stopped");
             }
 
-            /* 休眠前: P16从UART RX切为GPIO下降沿唤醒
-             * UART模式下RX引脚电平变化不干净, GPIO下降沿唤醒更可靠 */
-            {
-                tkl_gpio_deinit(TUYA_GPIO_NUM_16);
-
-                TUYA_GPIO_IRQ_T gpio_irq_cfg = {
-                    .mode = TUYA_GPIO_IRQ_FALL,
-                    .cb   = pcba_uart_wakeup_irq_cb,
-                    .arg  = NULL,
-                };
-                TUYA_GPIO_BASE_CFG_T irq_gpio_cfg = {
-                    .mode = TUYA_GPIO_PULLUP,
-                    .direct = TUYA_GPIO_INPUT,
-                    .level = TUYA_GPIO_LEVEL_HIGH,
-                };
-                tkl_gpio_init(TUYA_GPIO_NUM_16, &irq_gpio_cfg);
-                tkl_gpio_irq_init(TUYA_GPIO_NUM_16, &gpio_irq_cfg);
-                tkl_gpio_irq_enable(TUYA_GPIO_NUM_16);
-                TAL_PR_NOTICE("[PCBA] P16 set to GPIO fall-edge wakeup");
-            }
-
-            /* 强制进入深度睡眠 */
+            /* 强制进入深度睡眠 (lp_mgr_enter_sleep_prepare_handler 会配置P16唤醒) */
             TAL_PR_NOTICE("[PCBA] force enter sleep");
             extern dev_lp_mgr_ops_t dev_lp_mgr_ops;
             dev_lp_mgr_ops.force_enter_sleep();
@@ -481,6 +460,27 @@ STATIC VOID_T pcba_uart_wakeup_irq_cb(VOID_T *args)
 /***********************************************************************
  ********************* public api **************************************
  **********************************************************************/
+
+/* 休眠前: P16从UART RX切为GPIO下降沿唤醒 (由 lp_mgr_enter_sleep_prepare_handler 调用) */
+VOID_T pcba_test_sleep_prepare(VOID_T)
+{
+    tkl_gpio_deinit(TUYA_GPIO_NUM_16);
+
+    TUYA_GPIO_IRQ_T gpio_irq_cfg = {
+        .mode = TUYA_GPIO_IRQ_FALL,
+        .cb   = pcba_uart_wakeup_irq_cb,
+        .arg  = NULL,
+    };
+    TUYA_GPIO_BASE_CFG_T irq_gpio_cfg = {
+        .mode = TUYA_GPIO_PULLUP,
+        .direct = TUYA_GPIO_INPUT,
+        .level = TUYA_GPIO_LEVEL_HIGH,
+    };
+    tkl_gpio_init(TUYA_GPIO_NUM_16, &irq_gpio_cfg);
+    tkl_gpio_irq_init(TUYA_GPIO_NUM_16, &gpio_irq_cfg);
+    tkl_gpio_irq_enable(TUYA_GPIO_NUM_16);
+    TAL_PR_NOTICE("[PCBA] P16 set to GPIO fall-edge wakeup");
+}
 
 /* 唤醒后P16从GPIO切回UART1 RX */
 OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T)

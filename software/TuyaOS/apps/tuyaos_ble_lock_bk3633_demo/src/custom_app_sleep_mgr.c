@@ -223,6 +223,11 @@ OPERATE_RET lp_mgr_enter_sleep_prepare_handler(VOID_T)//
     tuya_pm_log("sleep prepare: motor[%d] manual[%d] adv[%d] conn[%d]", 
                 tdl_motor_ops.get_speed(), tbl_lock_manual_angle_active(),
                 tal_ble_advertising_is_started(), tal_ble_conn_num_get());
+
+    /* PCBA产测: P16从UART RX切为GPIO下降沿唤醒 */
+    extern VOID_T pcba_test_sleep_prepare(VOID_T);
+    pcba_test_sleep_prepare();
+
     tuya_pm_log("==> lp mgr into sleep");
     return OPRT_OK;
 }

@@ -55,4 +55,9 @@ VOID_T pcba_test_button_report(UINT8_T event_id);
  */
 OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T);
 
+/**
+ * @brief 休眠前P16从UART RX切为GPIO下降沿唤醒
+ */
+VOID_T pcba_test_sleep_prepare(VOID_T);
+
 #endif
