@@ -16,6 +16,7 @@
 #include "tal_rtc.h"
 #include "tdd_led_rgb.h"
 #include "tdd_battery_measure.h"
+#include "tuya_ble_main.h"
 #include "string.h"
 
 #define PCBA_UART_CHANNEL    TUYA_UART_NUM_1
@@ -191,6 +192,38 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
 
             TAL_PR_NOTICE("[PCBA] read status: vbat=%dmV, rtc=%lu", s_vbat_mv, (unsigned long)rtc_now);
             pcba_send_response(PCBA_CMD_READ_STATUS, status, 16);
+            break;
+        }
+
+        case PCBA_CMD_READ_MAC: {
+            /* 2.11 读取MAC地址: 5A 00 0B
+             * 回复: 5A 07 8B [err] [mac 6byte]
+             *   mac = 6字节大端序 (标准MAC格式)
+             */
+            UINT8_T resp[7];
+            resp[0] = PCBA_ERR_OK;
+
+            /* mac_string 是12字符hex字符串, 小端序(需要字节交换) */
+            UINT8_T *mac_str = (UINT8_T *)tuya_ble_current_para.auth_settings.mac_string;
+            UINT8_T mac_bytes[6];
+
+            /* 将hex字符串转换为6字节, 并交换字节序(小端→大端) */
+            for (int i = 0; i < 6; i++) {
+                UINT8_T hi = mac_str[11 - i*2 - 1];
+                UINT8_T lo = mac_str[11 - i*2];
+                if (hi >= '0' && hi <= '9') hi -= '0';
+                else if (hi >= 'A' && hi <= 'F') hi -= 'A' - 10;
+                else if (hi >= 'a' && hi <= 'f') hi -= 'a' - 10;
+                if (lo >= '0' && lo <= '9') lo -= '0';
+                else if (lo >= 'A' && lo <= 'F') lo -= 'A' - 10;
+                else if (lo >= 'a' && lo <= 'f') lo -= 'a' - 10;
+                mac_bytes[i] = (hi << 4) | lo;
+            }
+
+            memcpy(&resp[1], mac_bytes, 6);
+            TAL_PR_NOTICE("[PCBA] read mac: %02X:%02X:%02X:%02X:%02X:%02X",
+                          resp[1], resp[2], resp[3], resp[4], resp[5], resp[6]);
+            pcba_send_response(PCBA_CMD_READ_MAC, resp, 7);
             break;
         }
 
