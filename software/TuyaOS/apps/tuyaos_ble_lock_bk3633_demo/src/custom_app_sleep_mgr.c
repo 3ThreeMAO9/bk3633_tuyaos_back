@@ -37,6 +37,7 @@
 #include "tbl_lock_operate_lock.h"
 #include "custom_app_product_test.h"
 #include "custom_app_lighting_mgr.h"
+#include "pcba_test_protocol.h"
 #if (configUSE_M2M_MODULE)
 #include "tuya_m2m_include.h"
 #endif
@@ -110,6 +111,12 @@ BOOL_T lp_mgr_sleep_allowed_check(VOID_T)
         return FALSE;
     }
 #endif
+
+    /* PCBA产测模式: 阻止自动休眠 */
+    if (pcba_test_is_active()) {
+        tuya_pm_log("sleep not allowed: pcba test");
+        return FALSE;
+    }
 
 #if (configUSE_FP_MODULE)
     if (FALSE != tdl_lock_fp_ops.get_uart_stu()) {
