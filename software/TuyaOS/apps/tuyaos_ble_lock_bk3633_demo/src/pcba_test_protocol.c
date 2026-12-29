@@ -15,8 +15,10 @@
 #include "tal_bluetooth.h"
 #include "tal_rtc.h"
 #include "tal_flash.h"
+#include "tkl_wakeup.h"
 #include "tdd_led_rgb.h"
 #include "tdd_battery_measure.h"
+#include "tdl_lock_port_lpm.h"
 #include "tuya_ble_main.h"
 #include "string.h"
 
@@ -325,6 +327,42 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             }
             TAL_PR_NOTICE("[PCBA] read sn: len=%d", s_sn_len);
             pcba_send_response(PCBA_CMD_READ_SN, resp, resp_len);
+            break;
+        }
+
+        case PCBA_CMD_SLEEP: {
+            /* 2.12 休眠指令: 立刻休眠, UART1 RX(P16)唤醒
+             * 回复: 5A 01 8C [err]
+             */
+            TAL_PR_NOTICE("[PCBA] sleep command received");
+
+            /* 先回复应答 */
+            UINT8_T err = PCBA_ERR_OK;
+            pcba_send_response(PCBA_CMD_SLEEP, &err, 1);
+
+            /* 退出测试模式(否则sleep check会阻止休眠) */
+            s_in_test_mode = FALSE;
+
+            /* 休眠前断开BLE连接并停止广播 */
+            {
+                extern UINT16_T tal_app_server_conn_handle;
+                if (tal_app_server_conn_handle != 0xFFFF) {
+                    TAL_BLE_PEER_INFO_T peer = {0};
+                    peer.conn_handle = tal_app_server_conn_handle;
+                    tal_ble_disconnect(peer);
+                    TAL_PR_NOTICE("[PCBA] disconnect ble conn before sleep");
+                }
+                tal_ble_advertising_stop();
+                TAL_PR_NOTICE("[PCBA] stop ble adv before sleep");
+            }
+
+            /* 延时50ms确保串口应答发出 */
+            tal_system_delay(50);
+
+            /* 强制进入深度睡眠 (vendor层 deep_sleep_wakeup_set(0x10) 已配置P16唤醒) */
+            TAL_PR_NOTICE("[PCBA] force enter sleep");
+            extern dev_lp_mgr_ops_t dev_lp_mgr_ops;
+            dev_lp_mgr_ops.force_enter_sleep();
             break;
         }
 
