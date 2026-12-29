@@ -314,8 +314,8 @@
 // FW_INFO
 //
 #define FIRMWARE_NAME           "tuyaos_ble_lock_bk3633_demo"
-#define FIRMWARE_VERSION        "61.01.03"
-#define FIRMWARE_VERSION_HEX    0x003D0103
+#define FIRMWARE_VERSION        "61.20.3"
+#define FIRMWARE_VERSION_HEX    0x003D1403
 #define HARDWARE_VERSION        "0.1.0"
 #define HARDWARE_VERSION_HEX    0x00000100
 
