@@ -26,6 +26,10 @@ extern "C" {
 #define CUSTOMIZED_TUYA_BLE_APP_PRODUCT_TEST_HEADER_FILE    "tuya_ble_product_test_over_air.h"
 #define CUSTOMIZED_TUYA_BLE_APP_UART_COMMON_HEADER_FILE     "tuya_ble_app_uart_module_handler.h"
 
+/* 收发测试工程：切到 AUTH_KEY_V2，广播名上限由 5 放宽到 14，支持 9 字符广播名。
+ * 若日后连涂鸦 APP 配网，需与云端产品加密类型保持一致，否则握手对不上。 */
+#define TUYA_BLE_SECURE_CONNECTION_TYPE  TUYA_BLE_SECURE_CONNECTION_WITH_AUTH_KEY_V2
+
 #if defined(TUYA_SDK_TEST) && (TUYA_SDK_TEST == 1)
 
 #ifndef TUYA_BLE_FEATURE_WEATHER_ENABLE

@@ -9,6 +9,7 @@
  */
 
 #include "pcba_test_protocol.h"
+#include "ble_test_slave.h"
 #include "tal_uart.h"
 #include "tal_system.h"
 #include "tal_log.h"
@@ -419,6 +420,52 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             break;
         }
 
+        case PCBA_CMD_BLE_TEST: {
+            /* 2.25 蓝牙收发测试(从机): 5A n 21 [包数2byte] [成功率1byte] [蓝牙名称N]
+             * 触发从机进入BLE收发测试模式, 由蓝牙主机连接指定名称进行测试
+             * 收到 0x02 结束命令后才回复 0xA1:
+             *   5A 09 A1 [err] [主机发包2] [主机收包2] [从机发包2] [从机收包2]
+             */
+            UINT16_T pkt_total = (data_len >= 3) ? (payload[0] | (payload[1] << 8)) : 0;
+            UCHAR_T success_rate = (data_len >= 4) ? payload[2] : 80;
+            TAL_PR_NOTICE("[PCBA] ble test start: pkt_total=%d success_rate=%d%%", pkt_total, success_rate);
+
+            /* 设置蓝牙名称: payload[3..] = 蓝牙名称(ASCII), 最大20字节 */
+            if (data_len > 3) {
+                UINT8_T name_len = data_len - 3;
+                if (name_len > 20) name_len = 20;
+
+                /* 构造 scan_rsp: [AD_len] [AD_type=0x09] [name...] */
+                UINT8_T scan_rsp[31];
+                scan_rsp[0] = name_len + 1;  /* AD length = type + name */
+                scan_rsp[1] = 0x09;         /* AD type = Complete Local Name */
+                memcpy(&scan_rsp[2], &payload[3], name_len);
+
+                TAL_BLE_DATA_T scan_rsp_data = {
+                    .len = name_len + 2,
+                    .p_data = scan_rsp,
+                };
+
+                /* 更新广播扫描响应(不影响原有adv_data中的Tuya服务UUID) */
+                tal_ble_advertising_data_update(NULL, &scan_rsp_data);
+                TAL_PR_NOTICE("[PCBA] ble name set: %.*s", name_len, &payload[3]);
+
+                /* 如果广播未运行, 启动广播 */
+                if (!tal_ble_advertising_is_started()) {
+                    TAL_BLE_ADV_PARAMS_T adv_param = {
+                        .adv_type = 0x00,  /* connectable undirected */
+                        .adv_interval_min = 160,
+                        .adv_interval_max = 160,
+                    };
+                    tal_ble_advertising_start(&adv_param);
+                }
+            }
+
+            /* 对接 ble_test_slave 模块: 进入测试模式 (不立即回复, 等0x02结束后回复) */
+            ble_test_slave_start(pkt_total, success_rate);
+            break;
+        }
+
         default:
             TAL_PR_WARN("[PCBA] unknown cmd: 0x%02X", cmd);
             break;
@@ -507,6 +554,27 @@ OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T)
     return OPRT_OK;
 }
 
+/* BLE测试结果回调: 由 ble_test_slave 在收到0x02结束命令后调用 */
+STATIC VOID_T pcba_ble_test_result_cb(UCHAR_T err, UINT16_T host_tx, UINT16_T host_rx,
+                                        UINT16_T slave_tx, UINT16_T slave_rx)
+{
+    /* 回复: 5A 09 A1 [err] [主机发包2] [主机收包2] [从机发包2] [从机收包2] */
+    UINT8_T resp[9];
+    resp[0] = err;
+    resp[1] = host_tx & 0xFF;
+    resp[2] = (host_tx >> 8) & 0xFF;
+    resp[3] = host_rx & 0xFF;
+    resp[4] = (host_rx >> 8) & 0xFF;
+    resp[5] = slave_tx & 0xFF;
+    resp[6] = (slave_tx >> 8) & 0xFF;
+    resp[7] = slave_rx & 0xFF;
+    resp[8] = (slave_rx >> 8) & 0xFF;
+
+    TAL_PR_NOTICE("[PCBA] ble test result: err=%d host_tx=%d host_rx=%d slave_tx=%d slave_rx=%d",
+                  err, host_tx, host_rx, slave_tx, slave_rx);
+    pcba_send_response(PCBA_CMD_BLE_TEST, resp, 9);
+}
+
 OPERATE_RET pcba_test_init(VOID_T)
 {
     TAL_UART_CFG_T cfg = {
@@ -535,6 +603,9 @@ OPERATE_RET pcba_test_init(VOID_T)
 
     /* 从Flash加载已烧录的SN(掉电保存) */
     pcba_sn_flash_load();
+
+    /* 注册BLE测试结果回调 */
+    ble_test_slave_register_result_cb(pcba_ble_test_result_cb);
 
     TAL_PR_NOTICE("[PCBA] test protocol init, uart%d %d", PCBA_UART_CHANNEL, PCBA_UART_BAUD);
     return OPRT_OK;

@@ -132,6 +132,10 @@ STATIC VOID_T tuya_ble_evt_callback(TAL_BLE_EVT_PARAMS_T *p_event)
 #else
             tuya_ble_connected_handler();
 #endif
+
+            /* PCBA产测: 通知BLE测试模块连接建立 */
+            extern VOID_T ble_test_slave_on_connect(USHORT_T conn_handle);
+            ble_test_slave_on_connect(p_event->ble_event.connect.peer.conn_handle);
         } break;
 
 #if (TUYA_BLE_CENTRAL_ENABLE)
@@ -181,6 +185,10 @@ STATIC VOID_T tuya_ble_evt_callback(TAL_BLE_EVT_PARAMS_T *p_event)
 #else
             tuya_ble_disconnected_handler();
 #endif
+
+            /* PCBA产测: 通知BLE测试模块断开 */
+            extern VOID_T ble_test_slave_on_disconnect(VOID_T);
+            ble_test_slave_on_disconnect();
 
 #if defined(TUYA_BLE_FEATURE_ATTACH_OTA_ENABLE) && (TUYA_BLE_FEATURE_ATTACH_OTA_ENABLE == 1)
             tuya_ble_attach_ota_disconn_handler();
@@ -267,6 +275,14 @@ STATIC VOID_T tuya_ble_evt_callback(TAL_BLE_EVT_PARAMS_T *p_event)
         } break;
 
         case TAL_BLE_EVT_WRITE_REQ: {
+            /* PCBA产测: 先交给BLE测试模块处理, 消费则不走Tuya协议 */
+            {
+                extern BOOL_T ble_test_slave_on_write_data(UCHAR_T *p_data, USHORT_T len);
+                if (ble_test_slave_on_write_data(p_event->ble_event.data_report.report.p_data,
+                                                  p_event->ble_event.data_report.report.len)) {
+                    break;  /* 已被测试模式消费 */
+                }
+            }
 #if(TUYA_BLE_MAX_CONNECTIONS > 1)
             tuya_ble_multi_link_gatt_receive_data(p_event->ble_event.data_report.peer.conn_handle,\
                     p_event->ble_event.data_report.report.p_data, \

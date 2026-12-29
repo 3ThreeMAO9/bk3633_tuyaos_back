@@ -22,7 +22,7 @@ extern "C" {
  **********************************************************************/
 //PID - product id, DID - device id
 //FIR - firmware, FVER - firmware version, HVER - hardware version
-#define TY_DEVICE_NAME        "LOCK"
+#define TY_DEVICE_NAME        "OB_BLE000"
 // #define TY_DEVICE_PID         "mhuftgzu" //oem no use
 // #define TY_DEVICE_MAC         "DC2353DEB811"
 // #define TY_DEVICE_DID         "uuidba1948111fa3" //16Bytes
