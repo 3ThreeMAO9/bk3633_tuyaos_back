@@ -18,6 +18,7 @@
 #define PCBA_CMD_ENTER_TEST    0x01   /* 进入/退出测试模式 */
 #define PCBA_CMD_BUTTON        0x05   /* 2.5 按键检测 */
 #define PCBA_CMD_READ_STATUS   0x07   /* 2.7 读取锁板状态 */
+#define PCBA_CMD_VERSION       0x13   /* 2.19 版本号查询 */
 
 /* 错误码 */
 #define PCBA_ERR_OK            0x00

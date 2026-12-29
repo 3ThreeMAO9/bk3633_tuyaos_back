@@ -194,6 +194,19 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             break;
         }
 
+        case PCBA_CMD_VERSION: {
+            /* 2.19 版本号查询: 5A 00 13
+             * 回复: 5A 05 93 [err] [hw_ver 2byte] [sw_ver 2byte]
+             *   硬件版本 0101 (01 00), 软件版本 0101 (01 00), 小端序
+             */
+            UINT8_T ver[5];
+            ver[0] = PCBA_ERR_OK;
+            ver[1] = 0x01; ver[2] = 0x00;   /* 硬件版本 0101 (01 00) */
+            ver[3] = 0x01; ver[4] = 0x00;   /* 软件版本 0101 (01 00) */
+            pcba_send_response(PCBA_CMD_VERSION, ver, 5);
+            break;
+        }
+
         default:
             TAL_PR_WARN("[PCBA] unknown cmd: 0x%02X", cmd);
             break;
