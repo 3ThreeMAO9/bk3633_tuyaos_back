@@ -374,7 +374,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
 
                 TUYA_GPIO_IRQ_T gpio_irq_cfg = {
                     .mode = TUYA_GPIO_IRQ_FALL,
-                    .cb   = NULL,  /* 唤醒后重新init UART, 无需中断回调 */
+                    .cb   = pcba_uart_wakeup_irq_cb,
                     .arg  = NULL,
                 };
                 TUYA_GPIO_BASE_CFG_T irq_gpio_cfg = {
@@ -469,6 +469,13 @@ STATIC VOID_T pcba_uart_rx_cb(TUYA_UART_NUM_E port_id, VOID_T *buff, UINT16_T le
             s_rx_len = 0;
         }
     }
+}
+
+/* P16 GPIO下降沿唤醒中断回调: 触发wakeup_handler, 唤醒后恢复UART */
+STATIC VOID_T pcba_uart_wakeup_irq_cb(VOID_T *args)
+{
+    extern OPERATE_RET tuya_sleep_wakeup_handler(BOOL_T is_irq_context_env);
+    tuya_sleep_wakeup_handler(TRUE);
 }
 
 /***********************************************************************
