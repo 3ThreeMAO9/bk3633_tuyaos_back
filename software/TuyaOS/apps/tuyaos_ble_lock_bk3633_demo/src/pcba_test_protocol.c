@@ -13,6 +13,7 @@
 #include "tal_system.h"
 #include "tal_log.h"
 #include "tal_bluetooth.h"
+#include "tdd_led_rgb.h"
 #include "string.h"
 
 #define PCBA_UART_CHANNEL    TUYA_UART_NUM_1
@@ -104,6 +105,11 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
     }
 
     UINT8_T *payload = &frame[3];
+
+    /* 收到其他指令时熄灭RGB */
+    if (cmd != PCBA_CMD_ENTER_TEST && cmd != PCBA_CMD_BUTTON) {
+        tdd_lighting_set_led_brightness_unified(0);
+    }
 
     switch (cmd) {
         case PCBA_CMD_ENTER_TEST: {
@@ -231,4 +237,14 @@ VOID_T pcba_test_button_report(UINT8_T event_id)
     data[1] = event_id;
     pcba_send_response(PCBA_CMD_BUTTON, data, 2);
     TAL_PR_NOTICE("[PCBA] button report: event=0x%02X", event_id);
+
+    /* RGB反馈: set=红, reset=蓝, 门磁=绿 */
+    tdd_lighting_set_led_brightness_unified(0);  /* 先全灭 */
+    if (event_id == 0x01) {
+        tdd_lighting_set_led_brightness_independent(LED_RED_ID, 100);
+    } else if (event_id == 0x02) {
+        tdd_lighting_set_led_brightness_independent(LED_BLUE_ID, 100);
+    } else if (event_id == 0x03) {
+        tdd_lighting_set_led_brightness_independent(LED_GREEN_ID, 100);
+    }
 }
