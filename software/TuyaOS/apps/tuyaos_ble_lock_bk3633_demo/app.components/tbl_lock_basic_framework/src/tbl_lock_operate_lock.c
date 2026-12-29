@@ -240,7 +240,7 @@ OPERATE_RET tbl_lock_motor_measure_mag_angle_func_register(measure_mag_angle_cal
 
 
 
-STATIC VOID_T motor_rotate_measure_mag_angle_timer_stop(VOID_T)
+VOID_T motor_rotate_measure_mag_angle_timer_stop(VOID_T)
 {
     INT32_T id = MOTOR_TIMER_ID_MEASURE_MAG_ANGLE;
     tal_sw_timer_stop(xMotorTimerHandle[id]);

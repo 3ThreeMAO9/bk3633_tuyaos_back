@@ -251,6 +251,11 @@ OPERATE_RET lp_mgr_exit_sleep_prepare_handler(VOID_T)//
     angle_dump_raw("sleep-after");
     // 唤醒第一拍启用ADC变化量门槛，过滤重新采样产生的 8~18 度假跳变
     tbl_lock_manual_angle_on_wakeup();
+
+    /* PCBA产测: 唤醒后P16从GPIO切回UART1 RX */
+    extern OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T);
+    pcba_test_uart_wakeup_restore();
+
     tuya_pm_log("==> lp mgr exit sleep");
     return OPRT_OK;
 }

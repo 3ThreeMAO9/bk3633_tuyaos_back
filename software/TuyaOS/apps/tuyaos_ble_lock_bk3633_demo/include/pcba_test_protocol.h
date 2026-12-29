@@ -50,4 +50,9 @@ BOOL_T pcba_test_button_test_active(VOID_T);
  */
 VOID_T pcba_test_button_report(UINT8_T event_id);
 
+/**
+ * @brief 唤醒后P16从GPIO切回UART1 RX
+ */
+OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T);
+
 #endif

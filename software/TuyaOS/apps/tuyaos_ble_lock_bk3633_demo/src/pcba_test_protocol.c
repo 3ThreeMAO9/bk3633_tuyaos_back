@@ -15,7 +15,8 @@
 #include "tal_bluetooth.h"
 #include "tal_rtc.h"
 #include "tal_flash.h"
-#include "tkl_wakeup.h"
+#include "tkl_uart.h"
+#include "tkl_gpio.h"
 #include "tdd_led_rgb.h"
 #include "tdd_battery_measure.h"
 #include "tdl_lock_port_lpm.h"
@@ -359,20 +360,32 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             /* 延时50ms确保串口应答发出 */
             tal_system_delay(50);
 
-            /* 配置UART1 RX(P16)为唤醒源: 使能UART RX唤醒中断
-             * BK3633 deep_sleep_wakeup_set(0x10) 只配了GPIO下降沿,
-             * 但UART通信时RX电平变化不干净, 需要额外使能UART硬件唤醒 */
-            {
-                extern void uart_rx_wakeup_en_setf(uint8_t wake_up);
-                uart_rx_wakeup_en_setf(1);
-                TAL_PR_NOTICE("[PCBA] uart1 rx wakeup irq enabled");
-            }
-
             /* 停止角度传感器轮询定时器, 避免休眠后定时器回调触发ADC读取 */
             {
                 extern VOID_T motor_rotate_measure_mag_angle_timer_stop(VOID_T);
                 motor_rotate_measure_mag_angle_timer_stop();
                 TAL_PR_NOTICE("[PCBA] angle sensor timer stopped");
+            }
+
+            /* 休眠前: P16从UART RX切为GPIO下降沿唤醒
+             * UART模式下RX引脚电平变化不干净, GPIO下降沿唤醒更可靠 */
+            {
+                tkl_gpio_deinit(TUYA_GPIO_NUM_16);
+
+                TUYA_GPIO_IRQ_T gpio_irq_cfg = {
+                    .mode = TUYA_GPIO_IRQ_FALL,
+                    .cb   = NULL,  /* 唤醒后重新init UART, 无需中断回调 */
+                    .arg  = NULL,
+                };
+                TUYA_GPIO_BASE_CFG_T irq_gpio_cfg = {
+                    .mode = TUYA_GPIO_PULLUP,
+                    .direct = TUYA_GPIO_INPUT,
+                    .level = TUYA_GPIO_LEVEL_HIGH,
+                };
+                tkl_gpio_init(TUYA_GPIO_NUM_16, &irq_gpio_cfg);
+                tkl_gpio_irq_init(TUYA_GPIO_NUM_16, &gpio_irq_cfg);
+                tkl_gpio_irq_enable(TUYA_GPIO_NUM_16);
+                TAL_PR_NOTICE("[PCBA] P16 set to GPIO fall-edge wakeup");
             }
 
             /* 强制进入深度睡眠 */
@@ -461,6 +474,43 @@ STATIC VOID_T pcba_uart_rx_cb(TUYA_UART_NUM_E port_id, VOID_T *buff, UINT16_T le
 /***********************************************************************
  ********************* public api **************************************
  **********************************************************************/
+
+/* 唤醒后P16从GPIO切回UART1 RX */
+OPERATE_RET pcba_test_uart_wakeup_restore(VOID_T)
+{
+    tkl_gpio_irq_disable(TUYA_GPIO_NUM_16);
+    tkl_gpio_irq_deinit(TUYA_GPIO_NUM_16);
+    tkl_gpio_deinit(TUYA_GPIO_NUM_16);
+
+    /* remap uart pins back to UART1 */
+    typedef struct {
+        UINT32_T tx;
+        UINT32_T rx;
+    } TKL_UART_IO_T;
+    TKL_UART_IO_T uart_io = {
+        .tx = TUYA_GPIO_NUM_17,
+        .rx = TUYA_GPIO_NUM_16,
+    };
+    tkl_uart_ioctl(PCBA_UART_CHANNEL, 0, &uart_io);
+
+    /* 重新初始化UART1 */
+    TAL_UART_CFG_T cfg = {
+        .rx_buffer_size = 128,
+        .open_mode = O_BLOCK,
+        {
+            .baudrate = PCBA_UART_BAUD,
+            .parity   = TUYA_UART_PARITY_TYPE_NONE,
+            .databits = TUYA_UART_DATA_LEN_8BIT,
+            .stopbits = TUYA_UART_STOP_LEN_1BIT,
+            .flowctrl = TUYA_UART_FLOWCTRL_NONE,
+        }
+    };
+    tal_uart_init(PCBA_UART_CHANNEL, &cfg);
+    tal_uart_rx_reg_irq_cb(PCBA_UART_CHANNEL, pcba_uart_rx_cb);
+
+    TAL_PR_NOTICE("[PCBA] uart1 restored after wakeup");
+    return OPRT_OK;
+}
 
 OPERATE_RET pcba_test_init(VOID_T)
 {
