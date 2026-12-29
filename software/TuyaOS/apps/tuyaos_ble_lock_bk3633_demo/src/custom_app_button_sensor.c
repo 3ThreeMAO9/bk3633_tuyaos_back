@@ -426,7 +426,7 @@ VOID_T tbl_lock_button_sensor_event_handler(smartlock_evt_param_t *event)
 //             interactive_electronic_anti_lock_closed();
 //         }
 // #endif
-//     }
+     }
 }
 
 #if (!configPDL_SIMULATOR_ENABLE)
