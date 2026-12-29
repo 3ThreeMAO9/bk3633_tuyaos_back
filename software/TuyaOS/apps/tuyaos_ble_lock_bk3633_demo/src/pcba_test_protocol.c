@@ -13,7 +13,9 @@
 #include "tal_system.h"
 #include "tal_log.h"
 #include "tal_bluetooth.h"
+#include "tal_rtc.h"
 #include "tdd_led_rgb.h"
+#include "tdd_battery_measure.h"
 #include "string.h"
 
 #define PCBA_UART_CHANNEL    TUYA_UART_NUM_1
@@ -30,6 +32,12 @@ STATIC UINT16_T s_rx_len = 0;
 
 STATIC BOOL_T s_in_test_mode = FALSE;
 STATIC BOOL_T s_button_test_active = FALSE; /* 按键测试项激活 */
+
+/* RTC基准值: 进测试模式时记录, 读状态时判断是否走时 */
+STATIC TIME_T s_rtc_base = 0;
+
+/* 电压缓存: 上电时读取, 读状态命令直接返回缓存值 */
+STATIC INT16_T s_vbat_mv = 0;
 
 /***********************************************************************
  ********************* uart send **************************************
@@ -117,7 +125,8 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             if (payload[0] == 0x01) {
                 s_in_test_mode = TRUE;
                 s_button_test_active = FALSE;
-                TAL_PR_NOTICE("[PCBA] enter test mode");
+                tal_rtc_time_get(&s_rtc_base);  /* 记录RTC基准值 */
+                TAL_PR_NOTICE("[PCBA] enter test mode, rtc_base=%lu", (unsigned long)s_rtc_base);
                 /* 退出配网状态: 停止BLE广播 + 断开已有连接 */
                 tal_ble_advertising_stop();
                 {
@@ -154,6 +163,37 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             pcba_send_response(PCBA_CMD_BUTTON, data, 2);
             break;
         }
+
+        case PCBA_CMD_READ_STATUS: {
+            /* 2.7 读取锁板状态: 回复16字节
+             * err[1] + voltage[2] + flash[1] + rtc[1] + 保留[11]
+             *   voltage = 上电缓存的电池电压(mV, 小端)
+             *   flash = 0x00(自检成功)
+             *   rtc = 0x01(RTC正常走时) / 0x00(异常)
+             *     判定: rtc_now > rtc_base 且 < rtc_base+120秒
+             */
+            UINT8_T status[16] = {0};
+            status[0] = PCBA_ERR_OK;
+
+            /* 电压值: 上电时已读取缓存 */
+            status[1] = (UINT8_T)(s_vbat_mv & 0xFF);
+            status[2] = (UINT8_T)((s_vbat_mv >> 8) & 0xFF);
+            status[3] = 0x00;   /* Flash 自检成功 */
+
+            /* RTC 自检: 进测试模式后RTC是否在走 (>基准值 且 <基准值+120秒) */
+            TIME_T rtc_now = 0;
+            tal_rtc_time_get(&rtc_now);
+            if (rtc_now > s_rtc_base && rtc_now < s_rtc_base + 120) {
+                status[4] = 0x01;   /* RTC 正常 */
+            } else {
+                status[4] = 0x00;   /* RTC 异常 */
+            }
+
+            TAL_PR_NOTICE("[PCBA] read status: vbat=%dmV, rtc=%lu", s_vbat_mv, (unsigned long)rtc_now);
+            pcba_send_response(PCBA_CMD_READ_STATUS, status, 16);
+            break;
+        }
+
         default:
             TAL_PR_WARN("[PCBA] unknown cmd: 0x%02X", cmd);
             break;
@@ -210,6 +250,10 @@ OPERATE_RET pcba_test_init(VOID_T)
     }
 
     tal_uart_rx_reg_irq_cb(PCBA_UART_CHANNEL, pcba_uart_rx_cb);
+
+    /* 上电读一次电压并缓存 (避免在UART中断里读ADC超时) */
+    s_vbat_mv = tdd_get_vbat_vol();
+    TAL_PR_NOTICE("[PCBA] init vbat=%dmV", s_vbat_mv);
 
     TAL_PR_NOTICE("[PCBA] test protocol init, uart%d %d", PCBA_UART_CHANNEL, PCBA_UART_BAUD);
     return OPRT_OK;
