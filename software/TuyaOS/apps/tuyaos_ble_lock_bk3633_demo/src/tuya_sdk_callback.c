@@ -32,6 +32,7 @@
 #include "tuya_ble_product_test.h"
 #include "tuya_sdk_callback.h"
 #include "tuya_ble_protocol_callback.h"
+#include "pcba_test_protocol.h"
 #if defined(TUYA_SDK_TEST) && (TUYA_SDK_TEST == 1)
 #include "tuya_ble_bulkdata_demo.h"
 #endif
@@ -308,6 +309,9 @@ VOID_T tuya_uart_irq_rx_cb(TUYA_UART_NUM_E port_id, VOID_T *buff, UINT16_T len)
     if (port_id == TUYA_UART_NUM_0) {
         tuya_ble_common_uart_receive_data(buff, len);
 
+        /* PCBA生产测试协议: 复用 log 脚 (UART0) 接收产测帧 */
+        pcba_test_uart_rx((UINT8_T *)buff, len);
+
 #if (configPDL_SIMULATOR_ENABLE)
         #if defined(TUYA_BLE_FEATURE_PRODUCT_TEST_ENABLE) && (TUYA_BLE_FEATURE_PRODUCT_TEST_ENABLE == 1)
         if (tuya_ble_internal_production_test_with_ble_flag_get() == 0) {
@@ -527,6 +531,9 @@ OPERATE_RET tuya_init_last(VOID_T)
     app_product_test_init();
 #endif // APP_PRODUCT_TEST
 #endif
+
+    /* PCBA生产测试协议(复用本工程 log 脚 UART0) */
+    pcba_test_init();
 
     return OPRT_OK;
 }
