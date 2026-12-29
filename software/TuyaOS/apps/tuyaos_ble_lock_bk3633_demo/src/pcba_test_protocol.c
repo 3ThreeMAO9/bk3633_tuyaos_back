@@ -14,6 +14,7 @@
 #include "tal_log.h"
 #include "tal_bluetooth.h"
 #include "tal_rtc.h"
+#include "tal_flash.h"
 #include "tdd_led_rgb.h"
 #include "tdd_battery_measure.h"
 #include "tuya_ble_main.h"
@@ -39,6 +40,13 @@ STATIC TIME_T s_rtc_base = 0;
 
 /* 电压缓存: 上电时读取, 读状态命令直接返回缓存值 */
 STATIC INT16_T s_vbat_mv = 0;
+
+/* SN存储(掉电保存): 存放在MAC扇区最后512B, 避开tbs_storage_env(0x6D000) */
+#define PCBA_SN_FLASH_ADDR    0x7EE00
+#define PCBA_SN_MAX_LEN       32
+#define PCBA_SN_MAGIC         0x534E4442  /* "SNDB" */
+STATIC UINT8_T s_sn[PCBA_SN_MAX_LEN];
+STATIC UINT8_T s_sn_len = 0;
 
 /***********************************************************************
  ********************* uart send **************************************
@@ -81,6 +89,82 @@ STATIC VOID_T pcba_send_response(UINT8_T cmd, UINT8_T *data, UINT16_T data_len)
 
     pcba_uart_write(frame, idx);
     TAL_PR_DEBUG("[PCBA] send resp: cmd=0x%02X", cmd | 0x80);
+}
+
+/***********************************************************************
+ ********************* SN flash storage ********************************
+ **********************************************************************/
+
+/* SN在Flash中的存储结构: magic(4) + len(1) + sn(32) = 37字节 */
+STATIC OPERATE_RET pcba_sn_flash_save(VOID_T)
+{
+    UCHAR_T buf[PCBA_SN_MAX_LEN + 8];
+    UINT32_T idx = 0;
+
+    /* magic */
+    buf[idx++] = (UCHAR_T)(PCBA_SN_MAGIC & 0xFF);
+    buf[idx++] = (UCHAR_T)((PCBA_SN_MAGIC >> 8) & 0xFF);
+    buf[idx++] = (UCHAR_T)((PCBA_SN_MAGIC >> 16) & 0xFF);
+    buf[idx++] = (UCHAR_T)((PCBA_SN_MAGIC >> 24) & 0xFF);
+    /* len */
+    buf[idx++] = s_sn_len;
+    /* sn */
+    memcpy(&buf[idx], s_sn, s_sn_len);
+    idx += s_sn_len;
+
+    /* 备份扇区头部: MAC(+0, 6B) + 设备名(+8, 18B), 擦除后连同SN一起写回. */
+    UCHAR_T sector_head[32] = {0};
+    tal_flash_read(PCBA_SN_FLASH_ADDR & ~0xFFF, sector_head, sizeof(sector_head));
+
+    /* erase sector (4KB) then write */
+    OPERATE_RET ret = tal_flash_erase(PCBA_SN_FLASH_ADDR, 4096);
+    if (ret != OPRT_OK) {
+        TAL_PR_ERR("[PCBA] sn flash erase fail: %d", ret);
+        return ret;
+    }
+
+    /* 写回MAC和设备名 */
+    ret = tal_flash_write(PCBA_SN_FLASH_ADDR & ~0xFFF, sector_head, sizeof(sector_head));
+    if (ret != OPRT_OK) {
+        TAL_PR_ERR("[PCBA] sn flash write head fail: %d", ret);
+        return ret;
+    }
+
+    /* 写SN */
+    ret = tal_flash_write(PCBA_SN_FLASH_ADDR, buf, idx);
+    if (ret != OPRT_OK) {
+        TAL_PR_ERR("[PCBA] sn flash write fail: %d", ret);
+        return ret;
+    }
+    TAL_PR_NOTICE("[PCBA] sn saved to flash, len=%d", s_sn_len);
+    return OPRT_OK;
+}
+
+STATIC OPERATE_RET pcba_sn_flash_load(VOID_T)
+{
+    UCHAR_T buf[PCBA_SN_MAX_LEN + 8];
+    s_sn_len = 0;
+    memset(s_sn, 0, sizeof(s_sn));
+
+    OPERATE_RET ret = tal_flash_read(PCBA_SN_FLASH_ADDR, buf, sizeof(buf));
+    if (ret != OPRT_OK) {
+        TAL_PR_WARN("[PCBA] sn flash read fail: %d", ret);
+        return ret;
+    }
+
+    /* check magic */
+    UINT32_T magic = (UINT32_T)buf[0] | ((UINT32_T)buf[1] << 8) |
+                    ((UINT32_T)buf[2] << 16) | ((UINT32_T)buf[3] << 24);
+    if (magic != PCBA_SN_MAGIC) {
+        TAL_PR_NOTICE("[PCBA] no valid sn in flash (magic=0x%08X)", magic);
+        return OPRT_NOT_SUPPORTED;
+    }
+
+    s_sn_len = buf[4];
+    if (s_sn_len > PCBA_SN_MAX_LEN) s_sn_len = PCBA_SN_MAX_LEN;
+    memcpy(s_sn, &buf[5], s_sn_len);
+    TAL_PR_NOTICE("[PCBA] sn loaded from flash, len=%d", s_sn_len);
+    return OPRT_OK;
 }
 
 /***********************************************************************
@@ -195,6 +279,55 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             break;
         }
 
+        case PCBA_CMD_WRITE_SN: {
+            /* 2.8 写入SN: 5A n 08 [sn_bytes...]
+             * 回复: 5A 01 88 [err]
+             * 非测试模式也支持(工装烧录SN)
+             */
+            TAL_PR_NOTICE("[PCBA] write sn: data_len=%d", data_len);
+            UINT8_T err = PCBA_ERR_OK;
+            s_in_test_mode = TRUE;
+            do {
+                if (data_len == 0 || data_len > PCBA_SN_MAX_LEN) {
+                    TAL_PR_WARN("[PCBA] sn len invalid: %d", data_len);
+                    err = PCBA_ERR_FAIL;
+                    break;
+                }
+                memcpy(s_sn, payload, data_len);
+                s_sn_len = data_len;
+                if (pcba_sn_flash_save() != OPRT_OK) {
+                    err = PCBA_ERR_FAIL;
+                    break;
+                }
+            } while (0);
+            pcba_send_response(PCBA_CMD_WRITE_SN, &err, 1);
+            break;
+        }
+
+        case PCBA_CMD_READ_SN: {
+            /* 2.9 读取SN: 5A 00 09
+             * 回复: 5A n 89 [err] [len] [sn_bytes...]
+             *   err=0x00: 有SN, err=0x01: SN为空
+             * 非测试模式也支持
+             */
+            UINT8_T resp[PCBA_SN_MAX_LEN + 2];
+            UINT16_T resp_len = 0;
+            s_in_test_mode = TRUE;
+
+            if (s_sn_len > 0) {
+                resp[resp_len++] = 0x00;   /* 有SN */
+                resp[resp_len++] = s_sn_len;
+                memcpy(&resp[resp_len], s_sn, s_sn_len);
+                resp_len += s_sn_len;
+            } else {
+                resp[resp_len++] = 0x01;   /* SN为空 */
+                resp[resp_len++] = 0x00;   /* len=0 */
+            }
+            TAL_PR_NOTICE("[PCBA] read sn: len=%d", s_sn_len);
+            pcba_send_response(PCBA_CMD_READ_SN, resp, resp_len);
+            break;
+        }
+
         case PCBA_CMD_READ_MAC: {
             /* 2.11 读取MAC地址: 5A 00 0B
              * 回复: 5A 07 8B [err] [mac 6byte]
@@ -300,6 +433,9 @@ OPERATE_RET pcba_test_init(VOID_T)
     /* 上电读一次电压并缓存 (避免在UART中断里读ADC超时) */
     s_vbat_mv = tdd_get_vbat_vol();
     TAL_PR_NOTICE("[PCBA] init vbat=%dmV", s_vbat_mv);
+
+    /* 从Flash加载已烧录的SN(掉电保存) */
+    pcba_sn_flash_load();
 
     TAL_PR_NOTICE("[PCBA] test protocol init, uart%d %d", PCBA_UART_CHANNEL, PCBA_UART_BAUD);
     return OPRT_OK;
