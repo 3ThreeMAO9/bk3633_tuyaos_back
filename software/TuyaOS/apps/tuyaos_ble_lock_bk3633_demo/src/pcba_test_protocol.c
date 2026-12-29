@@ -359,7 +359,16 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             /* 延时50ms确保串口应答发出 */
             tal_system_delay(50);
 
-            /* 强制进入深度睡眠 (vendor层 deep_sleep_wakeup_set(0x10) 已配置P16唤醒) */
+            /* 配置UART1 RX(P16)为唤醒源: 使能UART RX唤醒中断
+             * BK3633 deep_sleep_wakeup_set(0x10) 只配了GPIO下降沿,
+             * 但UART通信时RX电平变化不干净, 需要额外使能UART硬件唤醒 */
+            {
+                extern void uart_rx_wakeup_en_setf(uint8_t wake_up);
+                uart_rx_wakeup_en_setf(1);
+                TAL_PR_NOTICE("[PCBA] uart1 rx wakeup irq enabled");
+            }
+
+            /* 强制进入深度睡眠 */
             TAL_PR_NOTICE("[PCBA] force enter sleep");
             extern dev_lp_mgr_ops_t dev_lp_mgr_ops;
             dev_lp_mgr_ops.force_enter_sleep();
