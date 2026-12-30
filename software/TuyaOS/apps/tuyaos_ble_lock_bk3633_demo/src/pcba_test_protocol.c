@@ -46,7 +46,7 @@ STATIC TIMER_ID s_pcba_current_timer = NULL;
 
 /* PCBA 电机状态机定时器 */
 STATIC TIMER_ID s_pcba_motor_timer = NULL;
-
+STATIC BOOL_T s_button_test_active = FALSE; /* 按键测试项激活 */
 /* 电机状态机阶段 */
 typedef enum {
     PCBA_MOTOR_STAGE_IDLE = 0,
@@ -60,8 +60,9 @@ STATIC UINT8_T s_motor_dir = 0;           /* 1=正转, 2=反转 */
 STATIC BOOL_T s_motor_run_reported = FALSE; /* 运行电流是否已上报 */
 STATIC UINT32_T s_stage_start_tick = 0;
 
-/* 按键测试: ADC基线快照 (PCBA_CMD_BUTTON激活时记录, 用于差值检测) */
-STATIC INT32_T s_button_adc_baseline[4] = {0};
+/* 按键测试: ADC最大/最小值跟踪 (定时器运行期间每通道的极值) */
+STATIC INT32_T s_button_adc_min[4] = {0};
+STATIC INT32_T s_button_adc_max[4] = {0};
 
 STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
 {
@@ -72,26 +73,30 @@ STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
     extern void angle_raw_snapshot(int32_t *out);
     tdd_get_angle_vol();
 
-    /* 按键测试: 检测 adc_raw[0..3] 前后差值, 4个通道差值全部>50 才上报 event_id=04 */
+    /* 按键测试: 跟踪 adc_raw[0..3] 的最大/最小值, 4个通道(max-min)全部>50 才上报 event_id=04 */
     if (s_button_test_active) {
         INT32_T adc[4];
-        INT32_T diff;
         UINT8_T ch;
         BOOL_T all_pass = TRUE;
 
         angle_raw_snapshot(adc);
 
+        /* 更新每通道的最大/最小值 */
         for (ch = 0; ch < 4; ch++) {
-            diff = adc[ch] - s_button_adc_baseline[ch];
-            if (diff < 0) diff = -diff;
-            if (diff <= 50) {
+            if (adc[ch] < s_button_adc_min[ch]) s_button_adc_min[ch] = adc[ch];
+            if (adc[ch] > s_button_adc_max[ch]) s_button_adc_max[ch] = adc[ch];
+        }
+
+        /* 检查4个通道(max-min)是否全部>50 */
+        for (ch = 0; ch < 4; ch++) {
+            if ((s_button_adc_max[ch] - s_button_adc_min[ch]) <= 50) {
                 all_pass = FALSE;
                 break;
             }
         }
 
         if (all_pass) {
-            TAL_PR_NOTICE("[PCBA] button test adc all 4 ch diff>50, report event 04");
+            TAL_PR_NOTICE("[PCBA] button test adc all 4 ch (max-min)>50, report event 04");
             /* 上报 event_id=04 */
             UINT8_T data[2] = {PCBA_ERR_OK, 0x04};
             pcba_send_response(PCBA_CMD_BUTTON, data, 2);
@@ -190,7 +195,7 @@ STATIC UINT8_T  s_rx_buf[PCBA_RX_BUF_SIZE];
 STATIC UINT16_T s_rx_len = 0;
 
 STATIC BOOL_T s_in_test_mode = FALSE;
-STATIC BOOL_T s_button_test_active = FALSE; /* 按键测试项激活 */
+
 
 /* RTC基准值: 进测试模式时记录, 读状态时判断是否走时 */
 STATIC TIME_T s_rtc_base = 0;
@@ -395,15 +400,16 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             /* 2.5 按键检测: 5A 01 05
              * 回复等待操作: 5A 02 85 02 00 (等待按键触发, event_id=0表示等待)
              * 按键触发后主动上报: 5A 02 85 [err] [event_id]
-             *   event_id = 0x01=set键, 0x02=reset键, 0x03=门磁, 0x04=ADC变化(任意通道差值>50)
+             *   event_id = 0x01=set键, 0x02=reset键, 0x03=门磁, 0x04=ADC变化(4通道(max-min)全部>50)
              * 激活后持续拦截上报, 直到收到其他指令打断
              */
             extern void angle_raw_snapshot(int32_t *out);
             TAL_PR_NOTICE("[PCBA] button test start");
             s_button_test_active = TRUE;
 
-            /* 记录当前ADC基线快照, 并启动采样定时器(检测后续差值) */
-            angle_raw_snapshot(s_button_adc_baseline);
+            /* 初始化ADC最大/最小值为当前值, 并启动采样定时器(后续跟踪极值) */
+            angle_raw_snapshot(s_button_adc_min);
+            memcpy(s_button_adc_max, s_button_adc_min, sizeof(s_button_adc_min));
             pcba_motor_current_sampling_start();
 
             UINT8_T data[2];
