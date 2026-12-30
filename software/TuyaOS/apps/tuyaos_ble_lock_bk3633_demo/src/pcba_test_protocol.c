@@ -553,10 +553,12 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
 
             if (s_motor_stage != PCBA_MOTOR_STAGE_IDLE && motor_cmd != 0x00) {
                 /* 非停止命令但电机忙: 拒绝 */
-                TAL_PR_WARN("[PCBA] motor busy, stage=%d", s_motor_stage);
-                UINT8_T resp[3] = {PCBA_ERR_FAIL, 0, 0};
-                pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
-                break;
+                // TAL_PR_WARN("[PCBA] motor busy, stage=%d", s_motor_stage);
+                // UINT8_T resp[3] = {PCBA_ERR_FAIL, 0, 0};
+                // pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
+                //break;
+                tdl_motor_ops.brake();
+                tdl_motor_ops.sleep();
             }
 
             /* 初始化状态机 */
