@@ -26,7 +26,8 @@
 #include "tuya_ble_main.h"
 #include "string.h"
 
-/* 2.14 电机测试: 正转/反转各500ms, 然后采样电流 */
+/* 2.14 电机测试: 正转/反转各500ms, 然后采样电流
+ * 采用定时器状态机驱动, 不阻塞 UART RX 回调 */
 #define PCBA_MOTOR_RUN_MS        500
 #define PCBA_MOTOR_SPEED         100
 #define PCBA_CURRENT_SAMPLE_MS   20   /* 电流采样定时器周期 */
@@ -37,9 +38,26 @@
  */
 volatile BOOL_T g_pcba_motor_sampling_current = FALSE;
 
-/* PCBA 自己的电流采样软定时器 (不依赖 tbl_lock_operate_lock.c 的 angle 定时器,
- * 因为该定时器在 DEV_ROLE_AS_FITTING 配置下不会被创建) */
+/* PCBA 电流采样软定时器: 周期性触发 ADC 通道4采样, 更新 current_filt */
 STATIC TIMER_ID s_pcba_current_timer = NULL;
+
+/* PCBA 电机状态机定时器: 驱动 正转500ms → 反转500ms → 回复 */
+STATIC TIMER_ID s_pcba_motor_timer = NULL;
+
+/* 电机状态机阶段 */
+typedef enum {
+    PCBA_MOTOR_STAGE_IDLE = 0,
+    PCBA_MOTOR_STAGE_RUNNING,    /* 运行500ms, 末尾采样电流 */
+    PCBA_MOTOR_STAGE_BRAKE,      /* 运行结束 brake 50ms */
+    PCBA_MOTOR_STAGE_DONE,       /* 完成, 发送回复 */
+} PCBA_MOTOR_STAGE_E;
+
+STATIC PCBA_MOTOR_STAGE_E s_motor_stage = PCBA_MOTOR_STAGE_IDLE;
+STATIC UINT8_T s_motor_dir = 0;           /* 1=正转, 2=反转 (用户请求方向) */
+STATIC INT16_T s_motor_current_ma = 0;
+STATIC BOOL_T s_motor_current_sampled = FALSE;  /* 电流是否已采样 */
+STATIC UINT8_T s_motor_err = 0;
+STATIC UINT32_T s_stage_start_tick = 0;
 
 STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
 {
@@ -48,6 +66,57 @@ STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
      */
     extern INT16_T tdd_get_angle_vol(VOID_T);
     tdd_get_angle_vol();
+}
+
+STATIC VOID_T pcba_motor_timer_cb(TIMER_ID timer_id, VOID_T *arg)
+{
+    extern INT32_T get_motor_current_flit(VOID_T);
+
+    switch (s_motor_stage) {
+        case PCBA_MOTOR_STAGE_RUNNING: {
+            UINT32_T elapsed = tal_system_get_tick_count() - s_stage_start_tick;
+
+            /* 运行阶段末尾(~450ms): 采样电流 (仅采样一次) */
+            if (elapsed >= (PCBA_MOTOR_RUN_MS - 50) && !s_motor_current_sampled) {
+                s_motor_current_ma = (INT16_T)get_motor_current_flit();
+                s_motor_current_sampled = TRUE;
+                TAL_PR_NOTICE("[PCBA] motor current sampled: %dmA", s_motor_current_ma);
+            }
+            /* 运行 500ms 到: brake 并切换阶段 */
+            if (elapsed >= PCBA_MOTOR_RUN_MS) {
+                tdl_motor_ops.brake();
+                s_stage_start_tick = tal_system_get_tick_count();
+                s_motor_stage = PCBA_MOTOR_STAGE_BRAKE;
+            }
+            break;
+        }
+        case PCBA_MOTOR_STAGE_BRAKE: {
+            /* brake 50ms 后完成 */
+            if ((tal_system_get_tick_count() - s_stage_start_tick) >= 50) {
+                s_motor_stage = PCBA_MOTOR_STAGE_DONE;
+            }
+            break;
+        }
+        case PCBA_MOTOR_STAGE_DONE: {
+            /* 停止采样定时器和电机定时器 */
+            pcba_motor_current_sampling_stop();
+            tal_sw_timer_stop(s_pcba_motor_timer);
+
+            TAL_PR_NOTICE("[PCBA] motor done, current=%dmA", s_motor_current_ma);
+
+            /* 回复: 5A 03 8E [err] [电流_lo] [电流_hi] */
+            UINT8_T resp[3];
+            resp[0] = s_motor_err;
+            resp[1] = (UINT8_T)(s_motor_current_ma & 0xFF);
+            resp[2] = (UINT8_T)((s_motor_current_ma >> 8) & 0xFF);
+            pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
+
+            s_motor_stage = PCBA_MOTOR_STAGE_IDLE;
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 STATIC VOID_T pcba_motor_current_sampling_start(VOID_T)
@@ -67,19 +136,6 @@ STATIC VOID_T pcba_motor_current_sampling_stop(VOID_T)
     if (s_pcba_current_timer) {
         tal_sw_timer_stop(s_pcba_current_timer);
     }
-}
-
-/* 读取电流值(mA), 来自采样定时器更新的 current_filt
- * current_filt 由 drv_angle.c 从 result[4] 滤波而来,
- * result[4] 在 tdd_battery_measure.c 已按 `(adc - vol_result2) * 1000 / 30` 换算为 mA
- */
-STATIC INT16_T pcba_motor_read_current(VOID_T)
-{
-    extern INT32_T get_motor_current_flit(VOID_T);
-    INT32_T current = get_motor_current_flit();
-    INT16_T current_ma = (INT16_T)current;
-    TAL_PR_NOTICE("[PCBA] motor current: %dmA", current_ma);
-    return current_ma;
 }
 
 #define PCBA_UART_CHANNEL    TUYA_UART_NUM_1
@@ -481,74 +537,59 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
         case PCBA_CMD_MOTOR: {
             /* 2.14 电机: 5A 01 0E [0=停止/1=正转/2=反转]
              * 回复: 5A 03 8E [err 1byte] [电流 2byte, mA, 小端]
-             * 工装需求: 正转500ms -> 反转500ms -> 上报电流值
-             *   - data=1 (正转): forward(100) 500ms(末尾采样电流) -> brake -> reverse(100) 500ms -> brake -> 回复
-             *   - data=2 (反转): reverse(100) 500ms(末尾采样电流) -> brake -> forward(100) 500ms -> brake -> 回复
-             *   - data=0 (停止): brake -> sleep -> 电流=0 -> 回复
-             * 电流来源: get_motor_current_flit() (angle定时器20ms周期更新, drv_angle.c)
+             * 采用定时器状态机驱动, 非阻塞:
+             *   - cmd=1 (正转): forward(100) 500ms(末尾采样) -> brake 50ms -> 回复
+             *   - cmd=2 (反转): reverse(100) 500ms(末尾采样) -> brake 50ms -> 回复
+             *   - cmd=0 (停止): brake -> sleep -> 立即回复 err=0 current=0
              */
             UINT8_T motor_cmd = (data_len >= 1) ? payload[0] : 0x00;
-            UINT8_T err = PCBA_ERR_OK;
-            INT16_T current_ma = 0;
-
             TAL_PR_NOTICE("[PCBA] motor test: cmd=%d", motor_cmd);
 
-            do {
-                if (motor_cmd == 0x00) {
-                    /* 停止 */
-                    tdl_motor_ops.brake();
-                    tdl_motor_ops.sleep();
-                    current_ma = 0;
-                    break;
-                }
+            if (motor_cmd == 0x00) {
+                /* 停止: 立即回复 */
+                tdl_motor_ops.brake();
+                tdl_motor_ops.sleep();
+                UINT8_T resp[3] = {0, 0, 0};
+                pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
+                break;
+            }
 
-                /* 启动 PCBA 电流采样软定时器(20ms周期), 运行中自动更新 current_filt */
-                pcba_motor_current_sampling_start();
+            if (s_motor_stage != PCBA_MOTOR_STAGE_IDLE) {
+                /* 上一次电机测试未完成, 拒绝 */
+                TAL_PR_WARN("[PCBA] motor busy, stage=%d", s_motor_stage);
+                UINT8_T resp[3] = {PCBA_ERR_FAIL, 0, 0};
+                pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
+                break;
+            }
 
-                if (motor_cmd == 0x01) {
-                    /* 正转 500ms, 末尾采样电流 */
-                    tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
-                    tal_system_delay(PCBA_MOTOR_RUN_MS - 250);
-                    current_ma = pcba_motor_read_current();
-                    tal_system_delay(250);
-                    tdl_motor_ops.brake();
-                    tal_system_delay(50);
+            /* 初始化状态机 */
+            s_motor_dir = motor_cmd;
+            s_motor_err = PCBA_ERR_OK;
+            s_motor_current_ma = 0;
+            s_motor_current_sampled = FALSE;
+            s_stage_start_tick = tal_system_get_tick_count();
 
-                    /* 反转 500ms */
-                    // tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
-                    // tal_system_delay(PCBA_MOTOR_RUN_MS);
-                    // tdl_motor_ops.brake();
-                } else if (motor_cmd == 0x02) {
-                    /* 反转 500ms, 末尾采样电流 */
-                    tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
-                    tal_system_delay(PCBA_MOTOR_RUN_MS - 250);
-                    current_ma = pcba_motor_read_current();
-                    tal_system_delay(250);
-                    tdl_motor_ops.brake();
-                    tal_system_delay(50);
+            /* 启动电流采样定时器(20ms周期) */
+            pcba_motor_current_sampling_start();
 
-                    /* 正转 500ms */
-                    // tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
-                    // tal_system_delay(PCBA_MOTOR_RUN_MS);
-                    // tdl_motor_ops.brake();
-                } else {
-                    err = PCBA_ERR_FAIL;
-                    break;
-                }
+            /* 启动电机状态机定时器(10ms周期, 检查阶段切换) */
+            if (s_pcba_motor_timer == NULL) {
+                tal_sw_timer_create(pcba_motor_timer_cb, NULL, &s_pcba_motor_timer);
+            }
+            tal_sw_timer_start(s_pcba_motor_timer, 10, TAL_TIMER_CYCLE);
 
-                /* 停止 PCBA 电流采样软定时器 */
-                pcba_motor_current_sampling_stop();
-
-                TAL_PR_NOTICE("[PCBA] motor done, current=%dmA", current_ma);
-            } while (0);
-
-            /* 回复: 5A 03 8E [err] [电流_lo] [电流_hi] */
-            UINT8_T resp[3];
-            resp[0] = err;
-            resp[1] = (UINT8_T)(current_ma & 0xFF);
-            resp[2] = (UINT8_T)((current_ma >> 8) & 0xFF);
-            TAL_PR_NOTICE("[PCBA] motor resp: err=%d current=%dmA", err, current_ma);
-            pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
+            /* 按请求方向启动电机 */
+            if (motor_cmd == 0x01) {
+                tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
+                s_motor_stage = PCBA_MOTOR_STAGE_RUNNING;
+            } else if (motor_cmd == 0x02) {
+                tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
+                s_motor_stage = PCBA_MOTOR_STAGE_RUNNING;
+            } else {
+                UINT8_T resp[3] = {PCBA_ERR_FAIL, 0, 0};
+                pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
+                s_motor_stage = PCBA_MOTOR_STAGE_IDLE;
+            }
             break;
         }
 
