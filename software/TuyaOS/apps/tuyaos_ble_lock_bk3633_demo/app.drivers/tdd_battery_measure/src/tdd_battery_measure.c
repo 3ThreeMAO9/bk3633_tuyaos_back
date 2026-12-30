@@ -197,7 +197,7 @@ INT16_T tdd_get_angle_vol(VOID_T)
     if(tdd_motor_get_speed() || g_pcba_motor_sampling_current)
     {
         result[4] = adc_get_value(4, 1) - vol_result2;
-        result[4] = result[4] * 1000 / 30;  /* 30 LSB = 1A, 单位 mA */
+        result[4] = result[4] * k / 20;  /* 30 LSB = 1A, 单位 mA */
     }
 
     extern int32_t timer_50ms_angle_task(INT32_T *result);

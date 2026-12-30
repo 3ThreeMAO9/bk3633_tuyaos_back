@@ -37,7 +37,8 @@
  * (因 tdd_motor_get_speed() 是 weak stub 返回0, 正常条件不成立)
  */
 volatile BOOL_T g_pcba_motor_sampling_current = FALSE;
-
+STATIC VOID_T pcba_motor_current_sampling_stop(VOID_T);
+STATIC VOID_T pcba_send_response(UINT8_T cmd, UINT8_T *data, UINT32_T len);
 /* PCBA 电流采样软定时器: 周期性触发 ADC 通道4采样, 更新 current_filt */
 STATIC TIMER_ID s_pcba_current_timer = NULL;
 
@@ -74,7 +75,7 @@ STATIC VOID_T pcba_motor_timer_cb(TIMER_ID timer_id, VOID_T *arg)
 
     switch (s_motor_stage) {
         case PCBA_MOTOR_STAGE_RUNNING: {
-            UINT32_T elapsed = tal_system_get_tick_count() - s_stage_start_tick;
+            UINT32_T elapsed = tal_system_get_millisecond() - s_stage_start_tick;
 
             /* 运行阶段末尾(~450ms): 采样电流 (仅采样一次) */
             if (elapsed >= (PCBA_MOTOR_RUN_MS - 50) && !s_motor_current_sampled) {
@@ -85,14 +86,14 @@ STATIC VOID_T pcba_motor_timer_cb(TIMER_ID timer_id, VOID_T *arg)
             /* 运行 500ms 到: brake 并切换阶段 */
             if (elapsed >= PCBA_MOTOR_RUN_MS) {
                 tdl_motor_ops.brake();
-                s_stage_start_tick = tal_system_get_tick_count();
+                s_stage_start_tick = tal_system_get_millisecond();
                 s_motor_stage = PCBA_MOTOR_STAGE_BRAKE;
             }
             break;
         }
         case PCBA_MOTOR_STAGE_BRAKE: {
             /* brake 50ms 后完成 */
-            if ((tal_system_get_tick_count() - s_stage_start_tick) >= 50) {
+            if ((tal_system_get_millisecond() - s_stage_start_tick) >= 50) {
                 s_motor_stage = PCBA_MOTOR_STAGE_DONE;
             }
             break;
@@ -567,7 +568,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             s_motor_err = PCBA_ERR_OK;
             s_motor_current_ma = 0;
             s_motor_current_sampled = FALSE;
-            s_stage_start_tick = tal_system_get_tick_count();
+            s_stage_start_tick = tal_system_get_millisecond();
 
             /* 启动电流采样定时器(20ms周期) */
             pcba_motor_current_sampling_start();

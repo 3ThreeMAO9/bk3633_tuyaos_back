@@ -71,7 +71,7 @@ STATIC xTimeParas xMotorTimer[MOTOR_TIMER_NUMS] = {
     {(100),        TAL_TIMER_CYCLE,        MOTOR_TIMER_ID_MEASURE_CURRENT,         motor_timer_callback_measure_current_timeout},
 #endif
     //在这里增加角度监测定时器
-    {(20),        TAL_TIMER_CYCLE,        MOTOR_TIMER_ID_MEASURE_MAG_ANGLE,         motor_timer_callback_measure_mag_angle_timeout},
+    //{(20),        TAL_TIMER_CYCLE,        MOTOR_TIMER_ID_MEASURE_MAG_ANGLE,         motor_timer_callback_measure_mag_angle_timeout},
 };
 
 /***********************************************************************
@@ -172,7 +172,7 @@ TUYA_WEAK_ATTRIBUTE VOID_T tbl_lock_deadbolt_manual_operate_handler(ENUM_MANUAL_
 VOID_T motor_rotate_measure_mag_angle_timer_reset(UINT32_T ticks)
 {
     INT32_T id = MOTOR_TIMER_ID_MEASURE_MAG_ANGLE;
-    tal_sw_timer_start(xMotorTimerHandle[id], ticks, TAL_TIMER_CYCLE);
+    //tal_sw_timer_start(xMotorTimerHandle[id], ticks, TAL_TIMER_CYCLE);
 }
 
 OPERATE_RET tbl_lock_operate_lock_create_related_timer(VOID_T)
@@ -185,7 +185,7 @@ OPERATE_RET tbl_lock_operate_lock_create_related_timer(VOID_T)
             return OPRT_COM_ERROR;
         }
     }
-    motor_rotate_measure_mag_angle_timer_reset(measure_mag_angle_cb.period);
+    //motor_rotate_measure_mag_angle_timer_reset(measure_mag_angle_cb.period);
     return OPRT_OK;
 }
 
@@ -243,7 +243,7 @@ OPERATE_RET tbl_lock_motor_measure_mag_angle_func_register(measure_mag_angle_cal
 VOID_T motor_rotate_measure_mag_angle_timer_stop(VOID_T)
 {
     INT32_T id = MOTOR_TIMER_ID_MEASURE_MAG_ANGLE;
-    tal_sw_timer_stop(xMotorTimerHandle[id]);
+    //tal_sw_timer_stop(xMotorTimerHandle[id]);
 }
 
 OPERATE_RET tbl_lock_local_cal_motor_direction(VOID_T)
@@ -843,10 +843,10 @@ STATIC VOID_T motor_timer_callback_measure_mag_angle_timeout(TIMER_ID timer_id, 
 //    if (measure_mag_angle_cb.handler != NULL) {
 //        measure_mag_angle_cb.handler();
 //    }
-    angle_cal = tdl_angle_adc_ops.get_angle_vol();
-    current = get_motor_current_flit();
-    motor_open_close_reach_handle(angle_cal,current);
-    motor_direction_cal_handle(angle_cal,current);
+    // angle_cal = tdl_angle_adc_ops.get_angle_vol();
+    // current = get_motor_current_flit();
+    // motor_open_close_reach_handle(angle_cal,current);
+    // motor_direction_cal_handle(angle_cal,current);
 }
 
 #if (MOTOR_SUPPORT_JAMMED_DETECT)
