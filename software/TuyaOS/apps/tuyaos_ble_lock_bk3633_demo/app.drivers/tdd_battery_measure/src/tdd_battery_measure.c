@@ -193,10 +193,11 @@ INT16_T tdd_get_angle_vol(VOID_T)
     result[2] = adc_get_value(ANGLE_Y_P_ADC_CHANNEL, 1);
     result[3] = adc_get_value(ANGLE_Y_N_ADC_CHANNEL, 1);
 
-    if(tdd_motor_get_speed())
+    extern volatile BOOL_T g_pcba_motor_sampling_current;
+    if(tdd_motor_get_speed() || g_pcba_motor_sampling_current)
     {
         result[4] = adc_get_value(4, 1) - vol_result2;
-        result[4] = result[4]*k*0.001f;//20mv 是1A
+        result[4] = result[4] * 1000 / 30;  /* 30 LSB = 1A, 单位 mA */
     }
 
     extern int32_t timer_50ms_angle_task(INT32_T *result);

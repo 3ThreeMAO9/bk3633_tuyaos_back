@@ -564,7 +564,8 @@ int32_t timer_50ms_angle_task(INT32_T *result)
 //        //adc_raw是uint16，直接作为定点输入
 //        adc_filt_q14[ch] = slide_avg_update(&h->adc_slide[ch], (int32_t)h->adc_raw[ch], ADC_WIN_SIZE);
 //    }
-	if(tdd_motor_get_speed()){
+	extern volatile BOOL_T g_pcba_motor_sampling_current;
+	if(tdd_motor_get_speed() || g_pcba_motor_sampling_current){
 		h->current = result[4];
     	h->current_filt = slide_avg_update(&h->current_slide, h->current, ANG_WIN_SIZE);
 	}

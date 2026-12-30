@@ -21,8 +21,50 @@
 #include "tdd_led_rgb.h"
 #include "tdd_battery_measure.h"
 #include "tdl_lock_port_lpm.h"
+#include "tdl_lock_port_pdl.h"
 #include "tuya_ble_main.h"
 #include "string.h"
+
+/* 2.14 电机测试: 正转/反转各500ms, 然后采样电流 */
+#define PCBA_MOTOR_RUN_MS        500
+#define PCBA_MOTOR_SPEED         100
+
+/* PCBA产测电机电流采样标志: 置TRUE时, tdd_get_angle_vol()和drv_angle.c中的
+ * `if(tdd_motor_get_speed())` 条件会生效, 从而触发ADC通道4电流采样
+ * (因 tdd_motor_get_speed() 是 weak stub 返回0, 正常条件不成立)
+ */
+volatile BOOL_T g_pcba_motor_sampling_current = FALSE;
+
+/* 启动 angle 测量定时器(20ms周期), 定时器回调会自动更新 current_filt
+ * 同时置 g_pcba_motor_sampling_current=TRUE, 让 tdd_get_angle_vol()/drv_angle.c
+ * 中的 `if(tdd_motor_get_speed())` 电流采样条件生效
+ */
+STATIC VOID_T pcba_motor_current_sampling_start(VOID_T)
+{
+    extern VOID_T motor_rotate_measure_mag_angle_timer_reset(UINT32_T ticks);
+    motor_rotate_measure_mag_angle_timer_reset(20);   /* 20ms 周期, 与 measure_mag_angle_cb.period 一致 */
+    g_pcba_motor_sampling_current = TRUE;
+}
+
+STATIC VOID_T pcba_motor_current_sampling_stop(VOID_T)
+{
+    extern VOID_T motor_rotate_measure_mag_angle_timer_stop(VOID_T);
+    motor_rotate_measure_mag_angle_timer_stop();
+    g_pcba_motor_sampling_current = FALSE;
+}
+
+/* 读取电流值(mA), 来自 angle 测量定时器更新的 current_filt
+ * current_filt 由 drv_angle.c 从 result[4] 滤波而来,
+ * result[4] 在 tdd_battery_measure.c:199 已按 `(adc - vol_result2) * k * 0.001f` 换算为 mA
+ */
+STATIC INT16_T pcba_motor_read_current(VOID_T)
+{
+    extern INT32_T get_motor_current_flit(VOID_T);
+    INT32_t current = get_motor_current_flit();
+    INT16_T current_ma = (INT16_T)current;
+    TAL_PR_NOTICE("[PCBA] motor current: %dmA", current_ma);
+    return current_ma;
+}
 
 #define PCBA_UART_CHANNEL    TUYA_UART_NUM_1
 #define PCBA_UART_BAUD       115200
@@ -417,6 +459,80 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             ver[1] = 0x01; ver[2] = 0x00;   /* 硬件版本 0101 (01 00) */
             ver[3] = 0x01; ver[4] = 0x00;   /* 软件版本 0101 (01 00) */
             pcba_send_response(PCBA_CMD_VERSION, ver, 5);
+            break;
+        }
+
+        case PCBA_CMD_MOTOR: {
+            /* 2.14 电机: 5A 01 0E [0=停止/1=正转/2=反转]
+             * 回复: 5A 03 8E [err 1byte] [电流 2byte, mA, 小端]
+             * 工装需求: 正转500ms -> 反转500ms -> 上报电流值
+             *   - data=1 (正转): forward(100) 500ms(末尾采样电流) -> brake -> reverse(100) 500ms -> brake -> 回复
+             *   - data=2 (反转): reverse(100) 500ms(末尾采样电流) -> brake -> forward(100) 500ms -> brake -> 回复
+             *   - data=0 (停止): brake -> sleep -> 电流=0 -> 回复
+             * 电流来源: get_motor_current_flit() (angle定时器20ms周期更新, drv_angle.c)
+             */
+            UINT8_t motor_cmd = (data_len >= 1) ? payload[0] : 0x00;
+            UINT8_t err = PCBA_ERR_OK;
+            INT16_T current_ma = 0;
+
+            TAL_PR_NOTICE("[PCBA] motor test: cmd=%d", motor_cmd);
+
+            do {
+                if (motor_cmd == 0x00) {
+                    /* 停止 */
+                    tdl_motor_ops.brake();
+                    tdl_motor_ops.sleep();
+                    current_ma = 0;
+                    break;
+                }
+
+                /* 启动 angle 测量定时器(20ms周期), 运行中自动更新 current_filt */
+                pcba_motor_current_sampling_start();
+
+                if (motor_cmd == 0x01) {
+                    /* 正转 500ms, 末尾采样电流 */
+                    tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
+                    tal_system_delay(PCBA_MOTOR_RUN_MS - 50);
+                    current_ma = pcba_motor_read_current();
+                    tal_system_delay(50);
+                    tdl_motor_ops.brake();
+                    tal_system_delay(50);
+
+                    /* 反转 500ms */
+                    tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
+                    tal_system_delay(PCBA_MOTOR_RUN_MS);
+                    tdl_motor_ops.brake();
+                } else if (motor_cmd == 0x02) {
+                    /* 反转 500ms, 末尾采样电流 */
+                    tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
+                    tal_system_delay(PCBA_MOTOR_RUN_MS - 50);
+                    current_ma = pcba_motor_read_current();
+                    tal_system_delay(50);
+                    tdl_motor_ops.brake();
+                    tal_system_delay(50);
+
+                    /* 正转 500ms */
+                    tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
+                    tal_system_delay(PCBA_MOTOR_RUN_MS);
+                    tdl_motor_ops.brake();
+                } else {
+                    err = PCBA_ERR_FAIL;
+                    break;
+                }
+
+                /* 停止 angle 测量定时器 */
+                pcba_motor_current_sampling_stop();
+
+                TAL_PR_NOTICE("[PCBA] motor done, current=%dmA", current_ma);
+            } while (0);
+
+            /* 回复: 5A 03 8E [err] [电流_lo] [电流_hi] */
+            UINT8_t resp[3];
+            resp[0] = err;
+            resp[1] = (UINT8_T)(current_ma & 0xFF);
+            resp[2] = (UINT8_T)((current_ma >> 8) & 0xFF);
+            TAL_PR_NOTICE("[PCBA] motor resp: err=%d current=%dmA", err, current_ma);
+            pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
             break;
         }
 
