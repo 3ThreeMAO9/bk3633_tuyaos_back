@@ -60,13 +60,46 @@ STATIC UINT8_T s_motor_dir = 0;           /* 1=正转, 2=反转 */
 STATIC BOOL_T s_motor_run_reported = FALSE; /* 运行电流是否已上报 */
 STATIC UINT32_T s_stage_start_tick = 0;
 
+/* 按键测试: ADC基线快照 (PCBA_CMD_BUTTON激活时记录, 用于差值检测) */
+STATIC INT32_T s_button_adc_baseline[4] = {0};
+
 STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
 {
     /* 周期性调用 tdd_get_angle_vol(), 内部会触发 ADC 通道4电流采样
-     * 并更新 g_angle_handle.current_filt
+     * 并更新 g_angle_handle.current_filt 和 g_angle_handle.adc_raw[0..3]
      */
     extern INT16_T tdd_get_angle_vol(VOID_T);
+    extern void angle_raw_snapshot(int32_t *out);
     tdd_get_angle_vol();
+
+    /* 按键测试: 检测 adc_raw[0..3] 前后差值, 4个通道差值全部>50 才上报 event_id=04 */
+    if (s_button_test_active) {
+        INT32_T adc[4];
+        INT32_T diff;
+        UINT8_T ch;
+        BOOL_T all_pass = TRUE;
+
+        angle_raw_snapshot(adc);
+
+        for (ch = 0; ch < 4; ch++) {
+            diff = adc[ch] - s_button_adc_baseline[ch];
+            if (diff < 0) diff = -diff;
+            if (diff <= 50) {
+                all_pass = FALSE;
+                break;
+            }
+        }
+
+        if (all_pass) {
+            TAL_PR_NOTICE("[PCBA] button test adc all 4 ch diff>50, report event 04");
+            /* 上报 event_id=04 */
+            UINT8_T data[2] = {PCBA_ERR_OK, 0x04};
+            pcba_send_response(PCBA_CMD_BUTTON, data, 2);
+            /* 关闭采样 */
+            pcba_motor_current_sampling_stop();
+            s_button_test_active = FALSE;
+        }
+    }
 }
 
 STATIC VOID_T pcba_motor_timer_cb(TIMER_ID timer_id, VOID_T *arg)
@@ -307,6 +340,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
     if (s_button_test_active && cmd != PCBA_CMD_BUTTON) {
         TAL_PR_NOTICE("[PCBA] button test interrupted by cmd 0x%02X", cmd);
         s_button_test_active = FALSE;
+        pcba_motor_current_sampling_stop();
     }
 
     UINT16_T total = 2 + 1 + data_len + 1 + 2;  /* head+len + cmd + data + sum + tail */
@@ -361,11 +395,17 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             /* 2.5 按键检测: 5A 01 05
              * 回复等待操作: 5A 02 85 02 00 (等待按键触发, event_id=0表示等待)
              * 按键触发后主动上报: 5A 02 85 [err] [event_id]
-             *   event_id = 0x01=set键, 0x02=reset键, 0x03=门磁
+             *   event_id = 0x01=set键, 0x02=reset键, 0x03=门磁, 0x04=ADC变化(任意通道差值>50)
              * 激活后持续拦截上报, 直到收到其他指令打断
              */
+            extern void angle_raw_snapshot(int32_t *out);
             TAL_PR_NOTICE("[PCBA] button test start");
             s_button_test_active = TRUE;
+
+            /* 记录当前ADC基线快照, 并启动采样定时器(检测后续差值) */
+            angle_raw_snapshot(s_button_adc_baseline);
+            pcba_motor_current_sampling_start();
+
             UINT8_T data[2];
             data[0] = PCBA_ERR_WAIT;
             data[1] = 0x00;  /* 等待操作 */
