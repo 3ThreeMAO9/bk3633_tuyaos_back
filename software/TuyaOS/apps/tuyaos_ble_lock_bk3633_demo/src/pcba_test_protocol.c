@@ -508,29 +508,29 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
                 if (motor_cmd == 0x01) {
                     /* 正转 500ms, 末尾采样电流 */
                     tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
-                    tal_system_delay(PCBA_MOTOR_RUN_MS - 50);
+                    tal_system_delay(PCBA_MOTOR_RUN_MS - 250);
                     current_ma = pcba_motor_read_current();
-                    tal_system_delay(50);
+                    tal_system_delay(250);
                     tdl_motor_ops.brake();
                     tal_system_delay(50);
 
                     /* 反转 500ms */
-                    tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
-                    tal_system_delay(PCBA_MOTOR_RUN_MS);
-                    tdl_motor_ops.brake();
+                    // tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
+                    // tal_system_delay(PCBA_MOTOR_RUN_MS);
+                    // tdl_motor_ops.brake();
                 } else if (motor_cmd == 0x02) {
                     /* 反转 500ms, 末尾采样电流 */
                     tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
-                    tal_system_delay(PCBA_MOTOR_RUN_MS - 50);
+                    tal_system_delay(PCBA_MOTOR_RUN_MS - 250);
                     current_ma = pcba_motor_read_current();
-                    tal_system_delay(50);
+                    tal_system_delay(250);
                     tdl_motor_ops.brake();
                     tal_system_delay(50);
 
                     /* 正转 500ms */
-                    tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
-                    tal_system_delay(PCBA_MOTOR_RUN_MS);
-                    tdl_motor_ops.brake();
+                    // tdl_motor_ops.forward(PCBA_MOTOR_SPEED);
+                    // tal_system_delay(PCBA_MOTOR_RUN_MS);
+                    // tdl_motor_ops.brake();
                 } else {
                     err = PCBA_ERR_FAIL;
                     break;
