@@ -100,7 +100,14 @@ static uint8_t tbs_att_init(struct prf_task_env* env, uint16_t* start_hdl, uint1
         env->id             = TASK_ID_TBS;
         env->desc.idx_max   = TBS_TASK_IDX_MAX;
         env->desc.state     = att_env->state;
-        
+
+        /* 调试: 打印实际 GATT handle 布局, 确认 Notify(VAL2) 的真实 handle */
+        uart_printf("[TBS] start_hdl=0x%04X VAL1(Write)=0x%04X VAL2(Notify)=0x%04X CCCD=0x%04X\r\n",
+                     att_env->start_hdl,
+                     tbs_prf_get_att_handle(TBS_IDX_VAL_VAL1),
+                     tbs_prf_get_att_handle(TBS_IDX_VAL_VAL2),
+                     tbs_prf_get_att_handle(TBS_IDX_VAL_CHAR2_DESCP));
+
         tbs_task_init(&(env->desc));
         co_list_init(&(att_env->values));
 

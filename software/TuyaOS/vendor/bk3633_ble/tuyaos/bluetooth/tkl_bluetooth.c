@@ -56,11 +56,11 @@
 
 #define     DEFAULT_SCAN_RSP    \
             {                   \
-                13,             \
+                11,             \
                 {               \
-                    0x0C,       \
+                    0x0A,       \
                     0x09,       \
-                    'T', 'u', 'y', 'a', 'O', 'S', '_', 'D', 'e', 'm', 'o', \
+                    'O', 'B', '_', 'B', 'L', 'E', '0', '0', '0', \
                 },              \
             }
 
@@ -920,12 +920,13 @@ OPERATE_RET tkl_ble_gatts_service_add(TKL_BLE_GATTS_PARAMS_T *p_service)
         p_service->p_service->handle = 0x0011;
 
         // Add Characteristic.
+        // tbs.c GATT布局: SVC=0x0011, CHAR1=0x0012, VAL1(Write)=0x0013, CHAR2=0x0014, VAL2(Notify)=0x0015, CCCD=0x0016
         TKL_BLE_CHAR_PARAMS_T *p_char = p_service->p_service->p_char;
         for (UINT32_T idx=0; idx<p_service->p_service->char_num; idx++) {
             if (idx == 0) {
-                p_char->handle = 0x0015;
+                p_char->handle = 0x0013;   /* Write char (VAL1) */
             } else {
-                p_char->handle = 0x0019;
+                p_char->handle = 0x0015;   /* Notify char (VAL2) */
             }
             p_char++;
         }
