@@ -23,6 +23,7 @@
 #include "tdd_battery_measure.h"
 #include "tdl_lock_port_lpm.h"
 #include "tdl_lock_port_pdl.h"
+#include "tdl_voice.h"
 #include "tuya_ble_main.h"
 #include "string.h"
 #include <stdbool.h>
@@ -107,6 +108,10 @@ STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
             /* 上报 event_id=04 */
             UINT8_T data[2] = {PCBA_ERR_OK, 0x04};
             pcba_send_response(PCBA_CMD_BUTTON, data, 2);
+            /* 红灯反馈 + 操作成功音 */
+            tdd_lighting_set_led_brightness_unified(0);
+            tdd_lighting_set_led_brightness_independent(LED_RED_LIGHT_CH, 100);
+            tdl_voice_ops.playback_sound(SOUND_OPERATE_SUCCESS, 1);
             /* 关闭采样 */
             pcba_motor_current_sampling_stop();
             s_button_test_active = FALSE;
