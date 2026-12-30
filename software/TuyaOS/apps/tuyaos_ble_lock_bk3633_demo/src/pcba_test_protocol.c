@@ -25,6 +25,7 @@
 #include "tdl_lock_port_pdl.h"
 #include "tuya_ble_main.h"
 #include "string.h"
+#include <stdbool.h>
 
 /* 2.14 电机测试: 正转/反转运行3s, 0.5s时上报运行电流; 停止可打断, 停转0.5s后上报静止电流
  * 采用定时器状态机驱动, 不阻塞 UART RX 回调 */
@@ -47,6 +48,7 @@ STATIC TIMER_ID s_pcba_current_timer = NULL;
 /* PCBA 电机状态机定时器 */
 STATIC TIMER_ID s_pcba_motor_timer = NULL;
 STATIC BOOL_T s_button_test_active = FALSE; /* 按键测试项激活 */
+STATIC BOOL_T s_button_test_active_first = FALSE; /* 按键测试项激活 */
 /* 电机状态机阶段 */
 typedef enum {
     PCBA_MOTOR_STAGE_IDLE = 0,
@@ -72,6 +74,11 @@ STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
     extern INT16_T tdd_get_angle_vol(VOID_T);
     extern void angle_raw_snapshot(int32_t *out);
     tdd_get_angle_vol();
+    if (s_button_test_active_first) {
+        s_button_test_active_first = FALSE;
+        angle_raw_snapshot(s_button_adc_min);
+        memcpy(s_button_adc_max, s_button_adc_min, sizeof(s_button_adc_min));
+    }
 
     /* 按键测试: 跟踪 adc_raw[0..3] 的最大/最小值, 4个通道(max-min)全部>50 才上报 event_id=04 */
     if (s_button_test_active) {
@@ -408,8 +415,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             s_button_test_active = TRUE;
 
             /* 初始化ADC最大/最小值为当前值, 并启动采样定时器(后续跟踪极值) */
-            angle_raw_snapshot(s_button_adc_min);
-            memcpy(s_button_adc_max, s_button_adc_min, sizeof(s_button_adc_min));
+            s_button_test_active_first = TRUE;
             pcba_motor_current_sampling_start();
 
             UINT8_T data[2];
