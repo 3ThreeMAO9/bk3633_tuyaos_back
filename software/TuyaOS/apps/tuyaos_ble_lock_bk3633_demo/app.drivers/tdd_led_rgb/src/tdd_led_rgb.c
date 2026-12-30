@@ -145,9 +145,9 @@ OPERATE_RET tdd_lighting_drv_init(VOID_T)
     tkl_gpio_init(LED_RED_ID, &gpio_cfg);
     tkl_gpio_init(LED_GREEN_ID, &gpio_cfg);
     tkl_gpio_init(LED_BLUE_ID, &gpio_cfg);
-    tdd_lighting_set_led_brightness_independent(LED_BLUE_LIGHT, 100);
-    tkl_system_delay(500);
-    tdd_lighting_set_led_brightness_unified(0);
+    // tdd_lighting_set_led_brightness_independent(LED_BLUE_LIGHT, 100);
+    // tkl_system_delay(500);
+    // tdd_lighting_set_led_brightness_unified(0);
 #if 0
     for (uint8_t i=0; i<12; i++) {
         tdd_lighting_set_led_brightness_independent(i, 100);
