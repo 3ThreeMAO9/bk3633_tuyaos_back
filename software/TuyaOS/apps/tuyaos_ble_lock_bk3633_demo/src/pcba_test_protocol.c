@@ -12,6 +12,7 @@
 #include "ble_test_slave.h"
 #include "tal_uart.h"
 #include "tal_system.h"
+#include "tal_sw_timer.h"
 #include "tal_log.h"
 #include "tal_bluetooth.h"
 #include "tal_rtc.h"
@@ -28,6 +29,7 @@
 /* 2.14 电机测试: 正转/反转各500ms, 然后采样电流 */
 #define PCBA_MOTOR_RUN_MS        500
 #define PCBA_MOTOR_SPEED         100
+#define PCBA_CURRENT_SAMPLE_MS   20   /* 电流采样定时器周期 */
 
 /* PCBA产测电机电流采样标志: 置TRUE时, tdd_get_angle_vol()和drv_angle.c中的
  * `if(tdd_motor_get_speed())` 条件会生效, 从而触发ADC通道4电流采样
@@ -35,27 +37,41 @@
  */
 volatile BOOL_T g_pcba_motor_sampling_current = FALSE;
 
-/* 启动 angle 测量定时器(20ms周期), 定时器回调会自动更新 current_filt
- * 同时置 g_pcba_motor_sampling_current=TRUE, 让 tdd_get_angle_vol()/drv_angle.c
- * 中的 `if(tdd_motor_get_speed())` 电流采样条件生效
- */
+/* PCBA 自己的电流采样软定时器 (不依赖 tbl_lock_operate_lock.c 的 angle 定时器,
+ * 因为该定时器在 DEV_ROLE_AS_FITTING 配置下不会被创建) */
+STATIC TIMER_ID s_pcba_current_timer = NULL;
+
+STATIC VOID_T pcba_current_timer_cb(TIMER_ID timer_id, VOID_T *arg)
+{
+    /* 周期性调用 tdd_get_angle_vol(), 内部会触发 ADC 通道4电流采样
+     * 并更新 g_angle_handle.current_filt
+     */
+    extern INT16_T tdd_get_angle_vol(VOID_T);
+    tdd_get_angle_vol();
+}
+
 STATIC VOID_T pcba_motor_current_sampling_start(VOID_T)
 {
-    extern VOID_T motor_rotate_measure_mag_angle_timer_reset(UINT32_T ticks);
-    motor_rotate_measure_mag_angle_timer_reset(20);   /* 20ms 周期, 与 measure_mag_angle_cb.period 一致 */
     g_pcba_motor_sampling_current = TRUE;
+    if (s_pcba_current_timer == NULL) {
+        tal_sw_timer_create(pcba_current_timer_cb, NULL, &s_pcba_current_timer);
+    }
+    if (s_pcba_current_timer) {
+        tal_sw_timer_start(s_pcba_current_timer, PCBA_CURRENT_SAMPLE_MS, TAL_TIMER_CYCLE);
+    }
 }
 
 STATIC VOID_T pcba_motor_current_sampling_stop(VOID_T)
 {
-    extern VOID_T motor_rotate_measure_mag_angle_timer_stop(VOID_T);
-    motor_rotate_measure_mag_angle_timer_stop();
     g_pcba_motor_sampling_current = FALSE;
+    if (s_pcba_current_timer) {
+        tal_sw_timer_stop(s_pcba_current_timer);
+    }
 }
 
-/* 读取电流值(mA), 来自 angle 测量定时器更新的 current_filt
+/* 读取电流值(mA), 来自采样定时器更新的 current_filt
  * current_filt 由 drv_angle.c 从 result[4] 滤波而来,
- * result[4] 在 tdd_battery_measure.c:199 已按 `(adc - vol_result2) * k * 0.001f` 换算为 mA
+ * result[4] 在 tdd_battery_measure.c 已按 `(adc - vol_result2) * 1000 / 30` 换算为 mA
  */
 STATIC INT16_T pcba_motor_read_current(VOID_T)
 {
@@ -486,7 +502,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
                     break;
                 }
 
-                /* 启动 angle 测量定时器(20ms周期), 运行中自动更新 current_filt */
+                /* 启动 PCBA 电流采样软定时器(20ms周期), 运行中自动更新 current_filt */
                 pcba_motor_current_sampling_start();
 
                 if (motor_cmd == 0x01) {
@@ -520,7 +536,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
                     break;
                 }
 
-                /* 停止 angle 测量定时器 */
+                /* 停止 PCBA 电流采样软定时器 */
                 pcba_motor_current_sampling_stop();
 
                 TAL_PR_NOTICE("[PCBA] motor done, current=%dmA", current_ma);
