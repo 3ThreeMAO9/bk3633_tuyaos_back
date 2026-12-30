@@ -130,6 +130,26 @@ INT16_T tdd_get_vbat_vol(VOID_T)
     return vol;
 }
 
+INT16_T tdd_get_motor_vol(VOID_T)
+{
+    static INT16_T vol = 0;
+    uint8_t i;
+    uint16_t calib_temp=0;
+
+
+		tkl_gpio_write(TUYA_GPIO_NUM_6, TUYA_GPIO_LEVEL_HIGH);
+		Delay_us(1000);
+		calib_temp = 0;
+		for(i=0;i<6;i++)
+    {
+        calib_temp += adc_get_value(4,1);
+        Delay_us(1000);
+    }
+    tkl_gpio_write(TUYA_GPIO_NUM_6, TUYA_GPIO_LEVEL_LOW);
+    vol = calib_temp/6;
+    return vol;
+}
+
 OPERATE_RET tdd_vbat_adc_drv_init(VBAT_CALC_CALLBACK cb)
 {
     OPERATE_RET ret;
@@ -192,13 +212,9 @@ INT16_T tdd_get_angle_vol(VOID_T)
     result[0] = adc_get_value(ANGLE_X_P_ADC_CHANNEL, 1);
     result[2] = adc_get_value(ANGLE_Y_P_ADC_CHANNEL, 1);
     result[3] = adc_get_value(ANGLE_Y_N_ADC_CHANNEL, 1);
-
-    extern volatile BOOL_T g_pcba_motor_sampling_current;
-    if(tdd_motor_get_speed() || g_pcba_motor_sampling_current)
-    {
-        result[4] = adc_get_value(4, 1) - vol_result2;
-        result[4] = result[4] * k / 20;  /* 30 LSB = 1A, 单位 mA */
-    }
+    result[4] = tdd_get_motor_vol()- vol_result2;
+    result[4] = result[4] * k / 20;  /* 30 LSB = 1A, 单位 mA */
+    
 
     extern int32_t timer_50ms_angle_task(INT32_T *result);
     vol = timer_50ms_angle_task(result);

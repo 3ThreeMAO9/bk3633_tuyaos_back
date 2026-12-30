@@ -582,6 +582,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
                 s_motor_stage = PCBA_MOTOR_STAGE_RUNNING;
             } else if(motor_cmd == 0x00){
                 tdl_motor_ops.brake();
+                tdl_motor_ops.sleep();
                 s_stage_start_tick = tal_system_get_millisecond();
                 s_motor_stage = PCBA_MOTOR_STAGE_STOP_WAIT;
                 TAL_PR_NOTICE("[PCBA] motor interrupted, wait stop current 0.5s");
