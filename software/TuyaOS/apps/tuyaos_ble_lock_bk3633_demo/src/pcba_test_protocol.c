@@ -40,7 +40,7 @@
  */
 volatile BOOL_T g_pcba_motor_sampling_current = FALSE;
 STATIC VOID_T pcba_motor_current_sampling_stop(VOID_T);
-STATIC VOID_T pcba_send_response(UINT8_T cmd, UINT8_T *data, UINT32_T len);
+STATIC VOID_T pcba_send_response(UINT8_T cmd, UINT8_T *data, UINT16_T len);
 /* PCBA 电流采样软定时器: 周期性触发 ADC 通道4采样, 更新 current_filt */
 STATIC TIMER_ID s_pcba_current_timer = NULL;
 
@@ -93,7 +93,7 @@ STATIC VOID_T pcba_motor_timer_cb(TIMER_ID timer_id, VOID_T *arg)
             if (elapsed >= PCBA_MOTOR_RUN_MS) {
                 tdl_motor_ops.brake();
                 s_stage_start_tick = tal_system_get_millisecond();
-                s_motor_stage = PCBA_MOTOR_STAGE_STOP_WAIT;
+                s_motor_stage = PCBA_MOTOR_STAGE_DONE;
             }
             break;
         }
@@ -551,26 +551,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             UINT8_T motor_cmd = (data_len >= 1) ? payload[0] : 0x00;
             TAL_PR_NOTICE("[PCBA] motor test: cmd=%d", motor_cmd);
 
-            if (motor_cmd == 0x00) {
-                /* 停止: 打断当前转动 */
-                if (s_motor_stage == PCBA_MOTOR_STAGE_RUNNING) {
-                    /* 运行中收到停止: brake, 进入停转等待 */
-                    tdl_motor_ops.brake();
-                    s_stage_start_tick = tal_system_get_millisecond();
-                    s_motor_stage = PCBA_MOTOR_STAGE_STOP_WAIT;
-                    TAL_PR_NOTICE("[PCBA] motor interrupted, wait stop current 0.5s");
-                } else if (s_motor_stage == PCBA_MOTOR_STAGE_IDLE) {
-                    /* 空闲: 直接brake, 立即回复0 */
-                    tdl_motor_ops.brake();
-                    tdl_motor_ops.sleep();
-                    UINT8_T resp[3] = {0, 0, 0};
-                    pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
-                }
-                /* 其他阶段(STOP_WAIT/DONE): 不处理, 状态机自然完成 */
-                break;
-            }
-
-            if (s_motor_stage != PCBA_MOTOR_STAGE_IDLE) {
+            if (s_motor_stage != PCBA_MOTOR_STAGE_IDLE && motor_cmd != 0x00) {
                 /* 非停止命令但电机忙: 拒绝 */
                 TAL_PR_WARN("[PCBA] motor busy, stage=%d", s_motor_stage);
                 UINT8_T resp[3] = {PCBA_ERR_FAIL, 0, 0};
@@ -599,7 +580,13 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             } else if (motor_cmd == 0x02) {
                 tdl_motor_ops.reverse(PCBA_MOTOR_SPEED);
                 s_motor_stage = PCBA_MOTOR_STAGE_RUNNING;
-            } else {
+            } else if(motor_cmd == 0x00){
+                tdl_motor_ops.brake();
+                s_stage_start_tick = tal_system_get_millisecond();
+                s_motor_stage = PCBA_MOTOR_STAGE_STOP_WAIT;
+                TAL_PR_NOTICE("[PCBA] motor interrupted, wait stop current 0.5s");
+            }
+            else {
                 UINT8_T resp[3] = {PCBA_ERR_FAIL, 0, 0};
                 pcba_send_response(PCBA_CMD_MOTOR, resp, 3);
                 s_motor_stage = PCBA_MOTOR_STAGE_IDLE;
