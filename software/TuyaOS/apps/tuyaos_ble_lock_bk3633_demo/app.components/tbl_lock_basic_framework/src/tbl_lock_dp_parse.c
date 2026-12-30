@@ -108,7 +108,7 @@ VOID_T tbl_lock_dp_cmd_parse_handler(UINT8_T channel, UINT8_T *dps, UINT16_T dps
 
 OPERATE_RET tbl_lock_dp_response_add_ekeys_stu(UINT8_T step, UINT8_T cnt, UINT8_T ret, UINT16_T pwd_sn)
 {
-#if (configUSE_BLE_MODULE || TUYA_M2M_LOW_POWER_DEV || M2M_BLE_MODULE)
+#if 0//(configUSE_BLE_MODULE || TUYA_M2M_LOW_POWER_DEV || M2M_BLE_MODULE)
     OPERATE_RET report_ret;
 
     (VOID_T) pwd_sn;
@@ -152,6 +152,7 @@ OPERATE_RET tbl_lock_common_clear_add_ekeys_filter_sn(VOID_T)
 
 ENUM_ADD_EKEYS_ERR_RET tbl_lock_common_online_dp_add_ekeys_handler(tuya_add_dp_type *remote_pwd)
 {
+#if 0
     ekeys_store_t ram_ekeys_data = {0};
     tuya_timeliness_attr ram_pwd_timeliness_attr;
 
@@ -279,7 +280,7 @@ ENUM_ADD_EKEYS_ERR_RET tbl_lock_common_online_dp_add_ekeys_handler(tuya_add_dp_t
         default:
             break;
     }
-
+#endif
     return ADD_ERR_NULL;
 }
 
@@ -330,6 +331,7 @@ OPERATE_RET tbl_lock_common_online_dp_cancel_add_ekeys(ENUM_OPEN_LOCK_EKEYS_TYPE
 OPERATE_RET tbl_lock_common_online_dp_delete_ekeys(tuya_del_dp_type *info)
 {
     OPERATE_RET ret = OPRT_OK;
+#if 0
     UINT16_T ekeys_sn = info->pwd_sn;
     UINT8_T ekeys_type = info->del_type;
 
@@ -358,7 +360,7 @@ OPERATE_RET tbl_lock_common_online_dp_delete_ekeys(tuya_del_dp_type *info)
         /* 删除钥匙成功后主动上报一次全量列表 */
         (VOID_T)tbl_lock_common_online_dp_sync_all_ekeys_list(NULL, 0);
     }
-
+#endif
     return ret;
 }
 
@@ -370,6 +372,7 @@ OPERATE_RET tbl_lock_common_online_dp_config_user_role(UINT8_T account_id, BOOL_
 ENUM_CFG_EKEYS_RET tbl_lock_common_online_dp_config_ekeys(tuya_cfg_dp_type *info)
 {
     ENUM_CFG_EKEYS_RET ret = OP_CODE_SUCCESS;
+#if 0
     UINT16_T ekeys_sn = info->pwd_sn;
     UINT8_T ekeys_type = info->cfg_type;
     UINT64_T modify_pwd = 0;
@@ -425,13 +428,14 @@ ENUM_CFG_EKEYS_RET tbl_lock_common_online_dp_config_ekeys(tuya_cfg_dp_type *info
         /* 修改钥匙成功后主动上报一次全量列表 */
         (VOID_T)tbl_lock_common_online_dp_sync_all_ekeys_list(NULL, 0);
     }
+#endif
     return ret;
 }
 
 STATIC BOOL_T is_open_lock_type_within_query_rang(ENUM_OPEN_LOCK_EKEYS_TYPE type, UINT8_T *data, UINT16_T dlen)
 {
     BOOL_T pending = FALSE;
-
+#if 0
     /* dlen 为 0 表示查询全部类型, 供钥匙变更后主动上报全量列表使用 */
     if ((data == NULL) || (dlen == 0)) {
         return TRUE;
@@ -444,13 +448,14 @@ STATIC BOOL_T is_open_lock_type_within_query_rang(ENUM_OPEN_LOCK_EKEYS_TYPE type
             break;
         }
     }
-
+#endif
     return pending;
 }
 
 OPERATE_RET tbl_lock_common_online_dp_sync_all_ekeys_list(UINT8_T *data, UINT16_T dlen)
 {
     OPERATE_RET err_code = OPRT_OK;
+#if 0
     ekeys_store_t ram_ekeys_data;
     UINT8_T *sync_buf = NULL;
     UINT8_T sync_counter = 0, pkg_seq = 0;
@@ -524,6 +529,7 @@ OPERATE_RET tbl_lock_common_online_dp_sync_all_ekeys_list(UINT8_T *data, UINT16_
     tbl_lock_dp_object_report(TUYA_DP_SYNC_ALL_OPEN_LOCK_TYPE_LIST, DT_RAW, sync_buf, 2);
 
     tal_free(sync_buf);
+#endif
     return err_code;
 }
 
