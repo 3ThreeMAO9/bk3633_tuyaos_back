@@ -60,7 +60,7 @@ STATIC VOID_T pcba_motor_current_sampling_stop(VOID_T)
 STATIC INT16_T pcba_motor_read_current(VOID_T)
 {
     extern INT32_T get_motor_current_flit(VOID_T);
-    INT32_t current = get_motor_current_flit();
+    INT32_T current = get_motor_current_flit();
     INT16_T current_ma = (INT16_T)current;
     TAL_PR_NOTICE("[PCBA] motor current: %dmA", current_ma);
     return current_ma;
@@ -471,8 +471,8 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
              *   - data=0 (停止): brake -> sleep -> 电流=0 -> 回复
              * 电流来源: get_motor_current_flit() (angle定时器20ms周期更新, drv_angle.c)
              */
-            UINT8_t motor_cmd = (data_len >= 1) ? payload[0] : 0x00;
-            UINT8_t err = PCBA_ERR_OK;
+            UINT8_T motor_cmd = (data_len >= 1) ? payload[0] : 0x00;
+            UINT8_T err = PCBA_ERR_OK;
             INT16_T current_ma = 0;
 
             TAL_PR_NOTICE("[PCBA] motor test: cmd=%d", motor_cmd);
@@ -527,7 +527,7 @@ STATIC VOID_T pcba_frame_dispatch(UINT8_T *frame, UINT16_T len)
             } while (0);
 
             /* 回复: 5A 03 8E [err] [电流_lo] [电流_hi] */
-            UINT8_t resp[3];
+            UINT8_T resp[3];
             resp[0] = err;
             resp[1] = (UINT8_T)(current_ma & 0xFF);
             resp[2] = (UINT8_T)((current_ma >> 8) & 0xFF);
